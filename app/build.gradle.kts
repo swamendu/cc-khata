@@ -1,7 +1,6 @@
 plugins {
+    // Kotlin and the Compose compiler come from AGP itself from 9.0 onwards.
     id("com.android.application")
-    id("org.jetbrains.kotlin.android")
-    id("org.jetbrains.kotlin.plugin.compose")
 }
 android {
     namespace = "com.swamendu.cckhata"
@@ -53,10 +52,4 @@ dependencies {
     implementation("androidx.camera:camera-lifecycle:1.7.0")
     implementation("androidx.camera:camera-view:1.7.0")
     debugImplementation("androidx.compose.ui:ui-tooling-preview")
-}
-
-kotlin {
-    compilerOptions {
-        jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17)
-    }
 }
