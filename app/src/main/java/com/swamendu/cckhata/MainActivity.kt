@@ -368,34 +368,45 @@ object PincodeDir {
     private var byPin: Map<String, PincodeHit>? = null
     private var byPrefix: Map<String, List<String>>? = null
 
+    // The Android build expands a .gz asset at packaging time and drops the extension, so the
+    // APK holds "pincodes.csv" while the repository holds "pincodes.csv.gz". Trying both names
+    // and sniffing the gzip magic bytes means neither behaviour can leave the table empty.
+    private fun eachLine(ctx: Context, base: String, out: (String) -> Unit): Boolean {
+        for (name in listOf(base + ".gz", base)) {
+            try {
+                val buf = java.io.BufferedInputStream(ctx.assets.open(name))
+                buf.mark(2)
+                val b0 = buf.read()
+                val b1 = buf.read()
+                buf.reset()
+                val stream: java.io.InputStream =
+                    if (b0 == 0x1f && b1 == 0x8b) java.util.zip.GZIPInputStream(buf) else buf
+                stream.bufferedReader().forEachLine(out)
+                return true
+            } catch (e: Exception) { }
+        }
+        return false
+    }
+
     // Loads 19,252 rows. Call it from a background dispatcher, never from composition.
     @Synchronized
     private fun ensure(ctx: Context) {
         if (byPin != null) return
         val pins = HashMap<String, PincodeHit>(20000)
-        try {
-            ctx.assets.open("pincodes.csv.gz").use { raw ->
-                java.util.zip.GZIPInputStream(raw).bufferedReader().forEachLine { line ->
-                    if (line.isBlank()) return@forEachLine
-                    val parts = line.split(',')
-                    if (parts.size < 2 || parts[0].length != 6) return@forEachLine
+        eachLine(ctx, "pincodes.csv") { line ->
+            if (line.isNotBlank()) {
+                val parts = line.split(',')
+                if (parts.size >= 2 && parts[0].length == 6) {
                     val code = parts[1]
                     pins[parts[0]] = PincodeHit(code, if (parts.size > 2) parts[2] else "", code.isBlank())
                 }
             }
-        } catch (e: Exception) {
-            // An unreadable asset leaves the table empty; the prefix table below still answers.
         }
         val pref = HashMap<String, List<String>>()
-        try {
-            ctx.assets.open("pincode_prefixes.csv.gz").use { raw ->
-                java.util.zip.GZIPInputStream(raw).bufferedReader().forEachLine { line ->
-                    val parts = line.split(',')
-                    if (parts.size == 2 && parts[1].isNotBlank())
-                        pref[parts[0]] = parts[1].trim().split(' ')
-                }
-            }
-        } catch (e: Exception) { }
+        eachLine(ctx, "pincode_prefixes.csv") { line ->
+            val parts = line.split(',')
+            if (parts.size == 2 && parts[1].isNotBlank()) pref[parts[0]] = parts[1].trim().split(' ')
+        }
         byPrefix = pref
         byPin = pins
     }

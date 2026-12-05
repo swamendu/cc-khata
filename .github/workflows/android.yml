@@ -89,6 +89,14 @@ jobs:
         cp app/build/outputs/apk/release/app-release.apk "cc-khata-v$V-release.apk"
         ls -lh cc-khata-*.apk
 
+    # The Android build expands a .gz asset and drops the extension, so the APK does not
+    # always hold the name the repository does. Check the built file, not the source tree.
+    - name: Check the pincode asset shipped
+      run: |
+        APK=cc-khata-v*-release.apk
+        unzip -l $APK | grep -i pincode || { echo "pincode asset missing from the APK"; exit 1; }
+        unzip -p $APK assets/pincodes.csv 2>/dev/null | grep -q '^753003,21'           || unzip -p $APK assets/pincodes.csv.gz 2>/dev/null | gunzip | grep -q '^753003,21'           || { echo "the pincode table in the APK does not answer 753003"; exit 1; }
+
     - name: Upload debug APK
       uses: actions/upload-artifact@v4
       with:
