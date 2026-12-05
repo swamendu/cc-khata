@@ -1590,6 +1590,10 @@ class MainActivity : FragmentActivity() {
         // was before, rather than letting headers slide under the clock.
         enableEdgeToEdge()
         installCrashLogger(this)
+        // PDFBox needs its resources before it can open a PDF. Doing it here also means a
+        // minified build that lost a class fails at launch, in front of the emulator check,
+        // instead of the first time a shopkeeper picks a PDF.
+        try { com.tom_roush.pdfbox.android.PDFBoxResourceLoader.init(applicationContext) } catch (e: Exception) { }
         setContent { MaterialTheme(colorScheme = lightColorScheme(primary = Color(0xFF2E7D32))) {
             TextSize.load(getSharedPreferences("penkhata_data", android.content.Context.MODE_PRIVATE))
             Box(Modifier.fillMaxSize().background(Color.White)
@@ -3591,6 +3595,7 @@ fun GstScreen() {
                     type = "*/*"
                     putExtra(Intent.EXTRA_MIME_TYPES, arrayOf(
                         "text/csv", "text/comma-separated-values", "application/csv",
+                        "application/pdf",
                         "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"))
                 }
                 launchPicker(ctx, intent, MainActivity.RC_HSN) { uri ->
@@ -3600,7 +3605,7 @@ fun GstScreen() {
                         hsnPreview = withContext(Dispatchers.IO) { readHsnFile(ctx, uri) }
                     }
                 }
-            }, modifier = Modifier.fillMaxWidth()) { Text("IMPORT RATES FROM A FILE (CSV or XLSX)", fontSize = 10.sp) }
+            }, modifier = Modifier.fillMaxWidth()) { Text("IMPORT RATES FROM A FILE (PDF, CSV or XLSX)", fontSize = 10.sp) }
             val pv = hsnPreview
             if(pv != null) {
                 Card(Modifier.fillMaxWidth().padding(top = 6.dp)) { Column(Modifier.padding(10.dp)) {
@@ -9922,11 +9927,42 @@ fun parseHsnTable(table: List<List<String>>): HsnParse {
     return HsnParse(out.values.toList(), skipped, null)
 }
 
+// A PDF has no columns, only lines of text. Try the table reading first, then fall back to
+// "a code and a percentage on the same line". A scanned PDF has no text at all, and says so.
+fun parseHsnText(text: String): HsnParse {
+    val rows = text.split("\n").map { line ->
+        line.trim().split(Regex("\\s{2,}|\\t")).map { it.trim() }.filter { it.isNotEmpty() }
+    }.filter { it.isNotEmpty() }
+    val byTable = parseHsnTable(rows)
+    if (byTable.error == null) return byTable
+    val out = LinkedHashMap<String, HsnRow>()
+    var skipped = 0
+    rows.forEachIndexed { i, cells ->
+        val joined = cells.joinToString(" ")
+        val pct = Regex("(\\d{1,3}(?:\\.\\d+)?)\\s*%").find(joined)
+        val rate = pct?.groupValues?.get(1)?.toDoubleOrNull()
+        // the first 4-8 digit token that is not a year
+        val code = Regex("\\d{4,8}").findAll(joined).map { it.value }
+            .firstOrNull { it.length != 4 || it.toInt() !in 1900..2100 }
+        if (code != null && rate != null && rate in 0.0..100.0) out[code] = HsnRow(code, rate, i + 1) else skipped++
+    }
+    return if (out.isEmpty())
+        HsnParse(emptyList(), skipped, "No HSN and rate pairs in that PDF. If it is a scan, there is no text to read - use the XLSX or CSV.")
+    else HsnParse(out.values.toList(), skipped, null)
+}
+
 fun readHsnFile(ctx: Context, uri: android.net.Uri): HsnParse {
     val name = (uri.lastPathSegment ?: "").lowercase()
     val mime = try { ctx.contentResolver.getType(uri) ?: "" } catch (e: Exception) { "" }
     return try {
-        if (mime.contains("spreadsheet") || name.endsWith(".xlsx")) parseHsnTable(readXlsxRows(ctx, uri))
+        if (mime.contains("pdf") || name.endsWith(".pdf")) {
+            val text = ctx.contentResolver.openInputStream(uri)?.use { input ->
+                val doc = com.tom_roush.pdfbox.pdmodel.PDDocument.load(input)
+                try { com.tom_roush.pdfbox.text.PDFTextStripper().getText(doc) } finally { doc.close() }
+            } ?: ""
+            parseHsnText(text)
+        }
+        else if (mime.contains("spreadsheet") || name.endsWith(".xlsx")) parseHsnTable(readXlsxRows(ctx, uri))
         else {
             val text = ctx.contentResolver.openInputStream(uri)?.use { it.bufferedReader().readText() } ?: ""
             parseHsnTable(parseCsv(text))

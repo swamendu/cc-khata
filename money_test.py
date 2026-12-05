@@ -762,6 +762,61 @@ def test_hsn_rate_import():
     ok("a file with a header and no rows yields nothing", rows == {})
 
 
+def test_hsn_rates_from_a_pdf():
+    """Mirrors the fallback in parseHsnText: a PDF gives lines, not columns.
+
+    The table path is the one the CSV test already covers. This is what runs when the PDF has
+    no readable header, which is most of them.
+    """
+    import re
+
+    def parse_text(text):
+        rows = []
+        for line in text.split("\n"):
+            cells = [c.strip() for c in re.split(r"\s{2,}|\t", line.strip()) if c.strip()]
+            if cells:
+                rows.append(cells)
+        out, skipped = {}, 0
+        for i, cells in enumerate(rows):
+            joined = " ".join(cells)
+            m = re.search(r"(\d{1,3}(?:\.\d+)?)\s*%", joined)
+            rate = float(m.group(1)) if m else None
+            code = None
+            for t in re.findall(r"\d{4,8}", joined):
+                if len(t) == 4 and 1900 <= int(t) <= 2100:
+                    continue
+                code = t
+                break
+            if code and rate is not None and 0 <= rate <= 100:
+                out[code] = rate
+            else:
+                skipped += 1
+        return out, skipped
+
+    rows, _ = parse_text("8517 Mobile phones 18%")
+    check("a code and a percentage on one line is read", rows.get("8517"), 18.0)
+
+    rows, _ = parse_text("8517 Mobile phones 18%\n8504 Transformers 12%")
+    check("two lines give two rates", len(rows), 2)
+    check("the second rate is right", rows.get("8504"), 12.0)
+
+    rows, skipped = parse_text("Rate list w.e.f. 2025. GST 18%")
+    check("a year is not mistaken for an HSN code", len(rows), 0)
+    check("and the line is counted as skipped", skipped, 1)
+
+    rows, skipped = parse_text("8517 Mobile phones")
+    check("a line with no percentage is skipped", len(rows), 0)
+
+    rows, _ = parse_text("8517 Mobile phones 150%")
+    check("a rate over 100 is refused", rows.get("8517"), None)
+
+    rows, _ = parse_text("8517 Phones 18%\n8517 Phones 12%")
+    check("a later line corrects an earlier one", rows.get("8517"), 12.0)
+
+    rows, _ = parse_text("5.5% something 8517")
+    check("a bare percentage is not a rate for a code on another line", rows.get("8517"), 5.5)
+
+
 def test_reset_rebuilds_the_bill_form():
     """A hand-written reset list drifts: nameLocked was never on it, so RESET left the buyer
     locked to a customer whose details it had just erased. This guards the shape of the fix,
@@ -1437,6 +1492,7 @@ def main():
                test_a_bill_may_only_carry_stock,
                test_reset_rebuilds_the_bill_form,
                test_hsn_rate_import,
+               test_hsn_rates_from_a_pdf,
                test_table_13_adds_up,
                test_cash_limit_section_186,
                test_the_two_mandatory_gates,

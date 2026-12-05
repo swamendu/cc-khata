@@ -24,3 +24,11 @@
 # The barcode scanner's entry points are also reached by name.
 -keep class com.google.mlkit.vision.codescanner.** { *; }
 -keep class com.google.mlkit.vision.barcode.** { *; }
+
+# ---------------------------------------------------------------- PDFBox
+# PDFBox builds COS objects and fonts by reflection from names inside the file, so R8 cannot
+# see what it needs. Same class of failure as the ML Kit provider at PP-0.2.1: the app died at
+# launch on the minified build only. Kept whole rather than narrowed.
+-keep class com.tom_roush.pdfbox.** { *; }
+-dontwarn com.tom_roush.pdfbox.**
+-dontwarn org.apache.**
