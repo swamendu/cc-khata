@@ -543,6 +543,115 @@ def test_pincode_directory():
     check("the same-State delivery is intra-state", resolve("753003", "", "", "21")[0] != "21", False)
 
 
+def test_a_bill_may_only_carry_stock():
+    """Mirrors billLineProblem: every line must be backed by a stock row.
+
+    This is the one rule that BLOCKS. An invoice for goods the shop never received is a false
+    document - good for a loan, a warranty claim or an input credit - so the app must be unable
+    to print one.
+    """
+    stock = [
+        {"model": "REDMI NOTE 15", "imei": "350600000000310\n350600000000311", "qty": 2, "variant": "8/256"},
+        {"model": "SCREEN GUARD", "imei": "", "qty": 5, "variant": ""},
+        {"model": "OLD NOKIA", "imei": "350600000000999", "qty": 0, "variant": ""},
+    ]
+
+    def desc_label(e):
+        return e["model"].strip() + ("" if not e["variant"].strip() else " " + e["variant"].strip())
+
+    def imei_list(e):
+        return [x for x in e["imei"].replace(",", " ").split() if x]
+
+    def ident(cat):
+        return {"mobile": "IMEI", "watch": "IMEI", "ac": "SERIAL2", "air conditioner": "SERIAL2",
+                "earbuds": "NONE", "accessories": "NONE", "spare part": "NONE",
+                "service": "NONE"}.get(cat.strip().lower(), "SERIAL")
+
+    def problem(cls, serial, desc, qty):
+        if qty <= 0:
+            return "qty"
+        if ident(cls) != "NONE":
+            ser = serial.strip()
+            if not ser:
+                return "serial needed"
+            if qty > 1:
+                return "one per line"
+            for e in stock:
+                if e["qty"] > 0 and any(x.lower() == ser.lower() for x in imei_list(e)):
+                    # billed under the model it was received as, or any handset could be dressed up
+                    if desc_label(e).lower() != desc.strip().lower():
+                        return "wrong model"
+                    return None
+            return "not in stock"
+        want = desc.strip()
+        have = sum(e["qty"] for e in stock if e["qty"] > 0 and desc_label(e).lower() == want.lower())
+        if have <= 0:
+            return "not in stock"
+        if qty > have:
+            return "over qty"
+        return None
+
+    check("an IMEI in stock may be billed",
+          problem("mobile", "350600000000310", "REDMI NOTE 15 8/256", 1), None)
+    check("the second handset in the same row too",
+          problem("mobile", "350600000000311", "REDMI NOTE 15 8/256", 1), None)
+    check("an IMEI that was never received is refused",
+          problem("mobile", "350600000000123", "REDMI NOTE 15 8/256", 1), "not in stock")
+    check("a handset already sold is refused",
+          problem("mobile", "350600000000999", "OLD NOKIA", 1), "not in stock")
+    check("a mobile with no IMEI is refused",
+          problem("mobile", "", "REDMI NOTE 15 8/256", 1), "serial needed")
+    check("two handsets on one line are refused",
+          problem("mobile", "350600000000310", "REDMI NOTE 15 8/256", 2), "one per line")
+    check("an accessory within stock is allowed",
+          problem("accessories", "", "SCREEN GUARD", 3), None)
+    check("an accessory beyond stock is refused",
+          problem("accessories", "", "SCREEN GUARD", 6), "over qty")
+    check("an invented accessory is refused",
+          problem("accessories", "", "TEMPERED GLASS", 1), "not in stock")
+    check("a repair with no stock behind it is refused",
+          problem("service", "", "REPAIR LABOUR", 1), "not in stock")
+    check("a real IMEI cannot be billed as a different handset",
+          problem("mobile", "350600000000310", "SAMSUNG GALAXY FOLD 8 ULTRA 12/512", 1), "wrong model")
+    check("the right IMEI under the right model still passes",
+          problem("mobile", "350600000000310", "REDMI NOTE 15 8/256", 1), None)
+
+    # and the bill as a whole, not line by line
+    def bill_problem(lines):
+        seen = set()
+        wanted = {}
+        for cls, serial, desc, qty in lines:
+            p = problem(cls, serial, desc, qty)
+            if p:
+                return p
+            ser = serial.strip()
+            if ser:
+                if ser.upper() in seen:
+                    return "twice"
+                seen.add(ser.upper())
+            else:
+                k = desc.strip().upper()
+                wanted[k] = wanted.get(k, 0) + qty
+        for k, q in wanted.items():
+            have = sum(e["qty"] for e in stock if e["qty"] > 0 and desc_label(e).upper() == k)
+            if q > have:
+                return "bill over qty"
+        return None
+
+    check("the same handset twice on one bill is refused",
+          bill_problem([("mobile", "350600000000310", "REDMI NOTE 15 8/256", 1),
+                        ("mobile", "350600000000310", "REDMI NOTE 15 8/256", 1)]), "twice")
+    check("two lines of three guards against five in stock is refused",
+          bill_problem([("accessories", "", "SCREEN GUARD", 3),
+                        ("accessories", "", "SCREEN GUARD", 3)]), "bill over qty")
+    check("two lines that fit together are allowed",
+          bill_problem([("accessories", "", "SCREEN GUARD", 3),
+                        ("accessories", "", "SCREEN GUARD", 2)]), None)
+    check("two different handsets on one bill are allowed",
+          bill_problem([("mobile", "350600000000310", "REDMI NOTE 15 8/256", 1),
+                        ("mobile", "350600000000311", "REDMI NOTE 15 8/256", 1)]), None)
+
+
 def test_state_box_takes_a_name_or_a_code():
     """The State box accepts "Odisha", "odis" or "21", and always answers with the code.
 
@@ -1199,6 +1308,7 @@ def main():
                test_place_of_supply_decides_the_tax,
                test_pincode_directory,
                test_state_box_takes_a_name_or_a_code,
+               test_a_bill_may_only_carry_stock,
                test_table_13_adds_up,
                test_cash_limit_section_186,
                test_the_two_mandatory_gates,

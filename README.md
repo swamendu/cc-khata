@@ -36,7 +36,8 @@ PenKhata's memory phase and "PP-0.2" always means a port step.
 | | PP-0.4.2 | State box auto-fills from pincode and GSTIN, mismatch warning | done — `1.0.0-PP0.4.2` |
 | | PP-0.4.3 | The pincode asset was never loading (AGP expands .gz assets) | done — `1.0.0-PP0.4.3` |
 | PP-0.5 Address block | PP-0.5 | State and District boxes, filled by the pincode; an assumed State is left blank | done — `1.0.0-PP-0.5` |
-| PP-0.6 The bill | PP-0.6 | District and State boxes move to the foot of Buyer Details (District first); the printed bill carries District and State for both parties | **current** |
+| PP-0.6 The bill | PP-0.6 | District and State on the form and on the printed bill | done — `1.0.0-PP0.6` |
+| PP-0.7 Stock rule | PP-0.7 | A bill may only carry what is in stock; the serial must match the model it was received as; no override | **current** |
 | PP-1 Platform | PP-1.1 | Edge-to-edge insets on every screen | pending |
 | | PP-1.2 | Predictive back | pending |
 | | PP-1.3 | Large-screen resizability (tablets, foldables) | pending |

@@ -812,6 +812,62 @@ fun identLabel(t: String): String = when(t) {
     "SERIAL" -> "Serial number"
     else -> "No serial needed"
 }
+
+// ---------------------------------------------------------------- what may be billed
+// The one rule in this app that BLOCKS instead of warning. An invoice for goods the shop never
+// received is a false document: it can be used for a loan, a warranty claim or an input credit.
+// So every line must be backed by a stock row, and a handset must carry the serial that row holds.
+fun StockEntry.descLabel(): String = model.trim() + (if (variant.isBlank()) "" else " " + variant.trim())
+
+// null means the line may be billed. Anything else is the sentence to put on the counter screen.
+fun billLineProblem(item: InvItem, stock: List<StockEntry>): String? {
+    val qty = item.qty
+    if (qty <= 0.0) return "Quantity must be at least 1 for " + item.desc.trim() + "."
+    val ident = identTypeFor(item.cls)
+    if (needsIdent(ident)) {
+        val serial = item.serial.trim()
+        if (serial.isBlank())
+            return identLabel(ident) + " is needed for " + item.desc.trim() + " - this bill cannot be raised without it."
+        if (qty > 1.0)
+            return "One " + item.desc.trim() + " per line - each handset carries its own " + identLabel(ident) + "."
+        val row = stock.firstOrNull { it.qty > 0 && it.imeiList().any { s -> s.equals(serial, true) } }
+            ?: return serial + " is not in stock. Receive the handset before billing it."
+        // the serial must be billed under the model it was received as, or a real IMEI could
+        // be dressed up as any handset on earth
+        if (!row.descLabel().equals(item.desc.trim(), true))
+            return serial + " is in stock as " + row.descLabel() + ", not " + item.desc.trim() + "."
+        return null
+    }
+    // no serial on this category: the model itself has to be in stock, in the quantity the bill needs
+    val want = item.desc.trim()
+    val have = stock.filter { it.qty > 0 && it.descLabel().equals(want, true) }.sumOf { it.qty }
+    if (have <= 0) return want + " is not in stock. Receive it before billing it."
+    if (qty > have) return "Only " + have + " of " + want + " in stock; this bill needs " + qty.toInt() + "."
+    return null
+}
+
+// The first line on the bill that stock cannot support, or null when every line is backed.
+// Checks the bill as a whole, not line by line: the same handset twice is one handset, and two
+// lines of three screen guards are six.
+fun billStockProblem(items: List<InvItem>, stock: List<StockEntry>): String? {
+    val seenSerials = HashSet<String>()
+    val wanted = HashMap<String, Double>()
+    for (it in items) {
+        billLineProblem(it, stock)?.let { problem -> return problem }
+        val serial = it.serial.trim()
+        if (serial.isNotBlank()) {
+            if (!seenSerials.add(serial.uppercase())) return serial + " appears twice on this bill."
+        } else {
+            val k = it.desc.trim().uppercase()
+            wanted[k] = (wanted[k] ?: 0.0) + it.qty
+        }
+    }
+    for ((k, q) in wanted) {
+        val have = stock.filter { it.qty > 0 && it.descLabel().uppercase() == k }.sumOf { it.qty }
+        if (q > have) return "This bill needs " + q.toInt() + " of " + k + "; only " + have + " in stock."
+    }
+    return null
+}
 // ---------------------------------------------------------------- models and SKUs
 // A model is maintained once; its SKUs hang under it. Galaxy F56 5G is the model,
 // SM-E556B 8/128 and SM-E556B 8/256 are two SKUs of that same model.
@@ -5154,10 +5210,17 @@ fun InvoiceScreen(isQuote: Boolean) {
                     val lineRate = rateOn(ctx, iHsn, System.currentTimeMillis(), typedRate)
                     // if this serial came in as a trade-in, tax falls on the margin alone
                     val lineMarginCost = tradeInBuyback(ctx, iSerial)
-                    items = items + InvItem(iDesc, iSerial, iHsn, iQty.toDoubleOrNull() ?: 1.0, iRate.toDoubleOrNull() ?: 0.0, iUnit,
+                    val line = InvItem(iDesc, iSerial, iHsn, iQty.toDoubleOrNull() ?: 1.0, iRate.toDoubleOrNull() ?: 0.0, iUnit,
                         lineRate, (iDisc.toDoubleOrNull() ?: 0.0).coerceIn(0.0, 100.0),
                         iBrand, iCls, lineMarginCost)
-                    iDesc=""; iSerial=""; iQty="1"; iRate=""; iDisc="0"; iBrand=""; iCls=""
+                    // only what the shop actually holds may go on the bill
+                    val problem = billLineProblem(line, stockList)
+                    if(problem != null) {
+                        Toast.makeText(ctx, problem, Toast.LENGTH_LONG).show()
+                    } else {
+                        items = items + line
+                        iDesc=""; iSerial=""; iQty="1"; iRate=""; iDisc="0"; iBrand=""; iCls=""
+                    }
                 }
             }, modifier=Modifier.fillMaxWidth().padding(top=5.dp)) { Text("ADD") }
         }}
@@ -5330,6 +5393,16 @@ fun InvoiceScreen(isQuote: Boolean) {
                 val snapCash = cash.toDoubleOrNull() ?: 0.0; val snapUpi = upi.toDoubleOrNull() ?: 0.0; val snapCard = card.toDoubleOrNull() ?: 0.0
                 busy = true
                 scope.launch {
+                    // The ADD button already refused this line, but the rule is enforced here too:
+                    // a cart can be restored, edited or rebuilt, and stock can move between the two.
+                    val stockProblem = withContext(Dispatchers.IO) {
+                        billStockProblem(snapItems, loadStock(ctx))
+                    }
+                    if (stockProblem != null) {
+                        busy = false
+                        Toast.makeText(ctx, stockProblem, Toast.LENGTH_LONG).show()
+                        return@launch
+                    }
                     val file = try {
                         withContext(Dispatchers.IO) {
                             saveInvoiceData(ctx, billMs, isQuote, snapInv, snapDate, snapPay, snapNote, buyer, sel,
@@ -5356,7 +5429,7 @@ fun InvoiceScreen(isQuote: Boolean) {
                                     System.currentTimeMillis()))
                             }
                             bumpInvoiceNo(ctx, prefs); clearBill()
-                            scope.launch { withContext(Dispatchers.IO) { deductStock(ctx, snapItems) } }
+                            deductStock(ctx, snapItems)
                         }
                         // the invoice is saved; sharing is done later from Files -> Bills
                         Toast.makeText(ctx, "Invoice saved - find it under Files \u2192 Bills", Toast.LENGTH_LONG).show()
@@ -8544,12 +8617,19 @@ fun convertQuoteToInvoice(ctx: Context, quoteMs: Long): File? {
 
 // Cancelling a bill: the record stays (for the audit trail) but it stops counting
 // in reports, search and the ledger, and its goods go back into stock.
+// Found by serial first, then by the exact model. Under the stock rule a restore that misses
+// would make the handset unbillable for ever, so it may not depend on the description containing
+// the model name - which is how it used to work.
 fun restoreStockForBill(ctx: Context, lines: List<InvItem>) {
     if(lines.isEmpty()) return
     val list = loadStock(ctx).toMutableList()
     var changed = false
     for(i in lines) {
-        val idx = list.indexOfFirst { it.model.isNotBlank() && i.desc.lowercase().contains(it.model.lowercase()) }
+        val serial = i.serial.trim()
+        val bySerial = if(serial.isNotBlank())
+            list.indexOfFirst { it.imeiList().any { s -> s.equals(serial, true) } } else -1
+        val idx = if(bySerial >= 0) bySerial
+                  else list.indexOfFirst { it.descLabel().equals(i.desc.trim(), true) }
         if(idx >= 0) {
             val e = list[idx]
             val imeis = e.imeiList().toMutableList()
@@ -11169,28 +11249,36 @@ fun stockCostFor(list: List<StockEntry>, item: InvItem): Double {
     return 0.0
 }
 // Takes sold quantities out of stock. Unknown items are left alone rather than guessed at.
-fun deductStock(ctx: Context, items: List<InvItem>) {
+// Removes exactly what the bill carries and returns how many lines it could not match.
+// The old version matched the model name inside the description and, when nothing matched,
+// silently did nothing while the bill went out anyway. Nothing here is best-effort any more.
+fun deductStock(ctx: Context, items: List<InvItem>): Int {
     val list = loadStock(ctx).toMutableList()
     var changed = false
+    var missed = 0
     for(item in items) {
         val sold = item.qty.toInt().coerceAtLeast(0)
-        if(sold == 0) continue
-        val byImei = list.indexOfFirst { it.imeiList().contains(item.serial) }
-        if(byImei >= 0) {
-            // the exact handset leaves stock: drop its IMEI and one unit
-            val e = list[byImei]
-            list[byImei] = e.copy(imei = e.imeiList().filter { it != item.serial }.joinToString("\n"),
+        if(sold <= 0) continue
+        val serial = item.serial.trim()
+        if(serial.isNotBlank()) {
+            val at = list.indexOfFirst { it.qty > 0 && it.imeiList().any { s -> s.equals(serial, true) } }
+            if(at >= 0) {
+                val e = list[at]
+                list[at] = e.copy(imei = e.imeiList().filterNot { it.equals(serial, true) }.joinToString("\n"),
                                   qty = (e.qty - 1).coerceAtLeast(0))
-            changed = true
-        } else {
-            val idx = list.indexOfFirst { it.model.isNotBlank() && item.desc.lowercase().contains(it.model.lowercase()) }
-            if(idx >= 0) {
-                list[idx] = list[idx].copy(qty = (list[idx].qty - sold).coerceAtLeast(0))
                 changed = true
+                continue
             }
         }
+        val want = item.desc.trim()
+        val at = list.indexOfFirst { it.qty > 0 && it.descLabel().equals(want, true) }
+        if(at >= 0) {
+            list[at] = list[at].copy(qty = (list[at].qty - sold).coerceAtLeast(0))
+            changed = true
+        } else missed++
     }
     if(changed) saveStock(ctx, list)
+    return missed
 }
 // Clears transactions but keeps every setting, so the shop can start a new period
 // without re-typing the outlet details.
