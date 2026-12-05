@@ -11,9 +11,9 @@ android {
     defaultConfig {
         applicationId = "com.swamendu.cckhata"
         minSdk = 26
-        targetSdk = 34
-        versionCode = 4
-        versionName = "1.0.0-PP0.2.2"
+        targetSdk = 37
+        versionCode = 5
+        versionName = "1.0.0-PP0.3"
     }
     buildFeatures { compose = true; buildConfig = true }
     compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }

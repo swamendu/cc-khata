@@ -18,6 +18,7 @@ import android.os.Bundle
 import android.os.Environment
 import android.widget.Toast
 import androidx.activity.ComponentActivity
+import androidx.activity.enableEdgeToEdge
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -1410,10 +1411,17 @@ class MainActivity : FragmentActivity() {
     }
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // targetSdk 37: the system draws the app under the status and navigation bars and
+        // no longer lets an app opt out. The window insets below keep every screen where it
+        // was before, rather than letting headers slide under the clock.
+        enableEdgeToEdge()
         installCrashLogger(this)
         setContent { MaterialTheme(colorScheme = lightColorScheme(primary = Color(0xFF2E7D32))) {
             TextSize.load(getSharedPreferences("penkhata_data", android.content.Context.MODE_PRIVATE))
-            TypeScale { MainAppScreen() }
+            Box(Modifier.fillMaxSize().background(Color.White)
+                .windowInsetsPadding(WindowInsets.systemBars.union(WindowInsets.displayCutout))) {
+                TypeScale { MainAppScreen() }
+            }
         } }
     }
 }

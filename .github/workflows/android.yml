@@ -66,6 +66,21 @@ jobs:
         KEY_PASSWORD: ${{ secrets.KEY_PASSWORD != '' && secrets.KEY_PASSWORD || 'cckhata2026' }}
       run: gradle assembleRelease --no-daemon
 
+    # Lint is where a call to an Android 17 API without a version guard would surface,
+    # since compiling against 37.1 does not check minSdk 26. Report only for now: the
+    # baseline on 12,000 inherited lines is unknown, so it is read before it is trusted.
+    - name: Lint (report only)
+      continue-on-error: true
+      run: gradle lintDebug --no-daemon
+
+    - name: Upload the lint report
+      if: always()
+      uses: actions/upload-artifact@v4
+      with:
+        name: lint-report
+        path: app/build/reports/lint-results-debug.html
+        if-no-files-found: ignore
+
     # A shop reads the file name on the download screen, so it names the build and the stage.
     - name: Name the APKs
       run: |
