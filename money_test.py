@@ -455,6 +455,84 @@ def test_place_of_supply_decides_the_tax():
     check("junk is not mistaken for a state", pos("abc", "21"), "21")
 
 
+def test_pincode_directory():
+    """A pincode proposes the State; the State decides the tax.
+
+    This reads the asset that actually ships in the APK, so a bad regeneration of the directory
+    fails the build instead of quietly mis-taxing a bill. It also mirrors resolvePlaceOfSupply,
+    which is the order the screen fills the State box in.
+    """
+    import gzip, os
+    root = os.path.dirname(os.path.abspath(__file__))
+    asset = os.path.join(root, "app", "src", "main", "assets", "pincodes.csv.gz")
+    prefix = os.path.join(root, "app", "src", "main", "assets", "pincode_prefixes.csv.gz")
+    src = open(os.path.join(root, "app", "src", "main", "java", "com", "swamendu",
+                            "cckhata", "MainActivity.kt"), encoding="utf-8").read()
+    codes = set(re.findall(r'"(\d{2})" to "', src))
+    ok("the app knows at least 36 State codes", len(codes) >= 36)
+    if not ok("the pincode asset ships with the app", os.path.exists(asset)):
+        return
+    ok("the prefix asset ships with the app", os.path.exists(prefix))
+
+    table = {}
+    with gzip.open(asset, "rt", encoding="utf-8") as f:
+        for line in f:
+            parts = line.rstrip("\n").split(",")
+            if len(parts) >= 2 and len(parts[0]) == 6:
+                table[parts[0]] = (parts[1], parts[2] if len(parts) > 2 else "")
+
+    ok("the directory holds more than 18,000 pincodes", len(table) > 18000)
+    ok("753003 is Cuttack, Odisha (21)", table.get("753003", ("", ""))[0] == "21")
+    ok("492001 is Raipur, Chhattisgarh (22)", table.get("492001", ("", ""))[0] == "22")
+    ok("700001 is Kolkata, West Bengal (19)", table.get("700001", ("", ""))[0] == "19")
+    ok("110001 is Delhi (07)", table.get("110001", ("", ""))[0] == "07")
+    ok("every State in the directory is a real State code",
+       all(c in codes for c, _ in table.values() if c))
+    ok("a pincode spanning two States carries no State",
+       any(c == "" for c, _ in table.values()))
+
+    by_prefix = {}
+    with gzip.open(prefix, "rt", encoding="utf-8") as f:
+        for line in f:
+            parts = line.rstrip("\n").split(",")
+            if len(parts) == 2 and parts[1].strip():
+                by_prefix[parts[0]] = parts[1].split()
+
+    def resolve(pin, gstin, typed, seller):
+        g = gstin.strip()[:2]
+        if len(g) == 2 and g.isdigit() and g in codes:
+            return g, "gstin"
+        hit = table.get(pin.strip())
+        if hit and hit[0]:
+            return hit[0], "pincode"
+        cands = by_prefix.get(pin.strip()[:3], []) if len(pin.strip()) == 6 else []
+        if len(cands) == 1:
+            return cands[0], "prefix"
+        if len(cands) > 1:
+            return "", "ambiguous"
+        t = "".join(ch for ch in typed if ch.isdigit())[:2]
+        if len(t) == 2:
+            return t, "typed"
+        s = "".join(ch for ch in seller if ch.isdigit())[:2]
+        return (s if len(s) == 2 else "21"), "assumed"
+
+    check("Cuttack pincode gives Odisha", resolve("753003", "", "", "21")[0], "21")
+    check("Raipur pincode gives Chhattisgarh", resolve("492001", "", "", "21")[0], "22")
+    check("and the source is the pincode", resolve("492001", "", "", "21")[1], "pincode")
+    check("a GSTIN in Chhattisgarh wins over the pincode",
+          resolve("753003", "22AAAAA0000A1Z5", "", "21")[0], "22")
+    check("the GSTIN is the source when it wins",
+          resolve("753003", "22AAAAA0000A1Z5", "", "21")[1], "gstin")
+    check("a junk GSTIN is ignored", resolve("492001", "AB", "", "21")[0], "22")
+    check("a typed State answers when nothing else does", resolve("", "", "19", "21")[0], "19")
+    check("an unknown pincode falls back to the typed State",
+          resolve("999999", "", "19", "21")[0], "19")
+    check("nothing at all means the seller's State, and says so",
+          resolve("", "", "", "21")[1], "assumed")
+    check("an out-of-state delivery is inter-state", resolve("492001", "", "", "21")[0] != "21", True)
+    check("the same-State delivery is intra-state", resolve("753003", "", "", "21")[0] != "21", False)
+
+
 def test_table_13_adds_up():
     """Table 13 of GSTR-1: for each series, the first and last number, issued, and cancelled.
 
@@ -1077,6 +1155,7 @@ def main():
                test_backup_schema_agrees,
                test_invoice_number_fits_sixteen,
                test_place_of_supply_decides_the_tax,
+               test_pincode_directory,
                test_table_13_adds_up,
                test_cash_limit_section_186,
                test_the_two_mandatory_gates,

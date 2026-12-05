@@ -1,0 +1,21 @@
+Pincode directory — source and licence
+
+Source : All India Pincode Directory, Department of Posts, Ministry of Communications
+         published on the Open Government Data platform
+         https://data.gov.in/sites/default/files/dataurl31052019/Pincode_30052019.csv
+         Snapshot dated 30-05-2019.
+Licence: Government Open Data Licence - India (GODL). Reuse is permitted with attribution.
+         This app is not endorsed by India Post or the Government of India.
+
+What was kept: pincode, GST State code and district, one row per pincode, 19,252 rows.
+What was dropped: office name, office type, delivery status, circle, region, division,
+                  taluk, telephone and coordinates - none of which the tax needs.
+
+What it cannot do:
+ - 76 pincodes cover more than one State in the source data. They carry no State here,
+   and the app asks rather than guessing.
+ - 1,731 pincodes cover more than one district. Their district is left blank.
+ - A pincode does not decide the place of supply. The State does. This file only
+   proposes the State; the shop confirms it.
+ - The snapshot is from 2019. Pincodes created since then are not here; the 3-digit
+   prefix table answers for those, and asks when the prefix spans more than one State.

@@ -31,7 +31,9 @@ PenKhata's memory phase and "PP-0.2" always means a port step.
 | | PP-0.2 | Toolchain lift: AGP 9.5.3, Gradle 9.9.3, Kotlin 2.2.10, Compose BOM 2026.12.00, compileSdk 37.1 | done — `1.0.0-PP0.2` |
 | | PP-0.2.1 | Release-only crash: ML Kit needs keep rules under R8 | done |
 | | PP-0.2.2 | Renamed the app to cc khata; version line reads BuildConfig | done |
-| | PP-0.3 | targetSdk 37, edge-to-edge insets, predictive back, storage permission out, lint in CI | **current** |
+| | PP-0.3 | targetSdk 37, edge-to-edge insets, predictive back, storage permission out, lint in CI | done — `1.0.0-PP0.3` |
+| PP-0.4 Place of supply | PP-0.4.1 | Pincode directory + resolution order + tests (no UI yet) | **current** |
+| | PP-0.4.2 | Auto-fill the State box from pincode and GSTIN, warn on mismatch, city from district | pending |
 | PP-1 Platform | PP-1.1 | Edge-to-edge insets on every screen | pending |
 | | PP-1.2 | Predictive back | pending |
 | | PP-1.3 | Large-screen resizability (tablets, foldables) | pending |

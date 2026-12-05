@@ -355,6 +355,94 @@ val STATE_NAMES = mapOf(
 
 fun stateName(code: String): String = STATE_NAMES[code.trim()] ?: "State " + code
 
+// ---------------------------------------------------------------- pincode directory
+// The State decides the tax: same State is CGST+SGST, a different one is IGST. The law asks
+// for the State, not the pincode - so a pincode only ever PROPOSES a State, and a pincode that
+// covers two States proposes nothing at all rather than guessing one.
+//
+// Data: India Post, All India Pincode Directory, published on data.gov.in (30-05-2019),
+// trimmed to pincode, state code and district. 19,252 pincodes, 56 KB compressed.
+data class PincodeHit(val state: String, val district: String, val ambiguous: Boolean)
+
+object PincodeDir {
+    private var byPin: Map<String, PincodeHit>? = null
+    private var byPrefix: Map<String, List<String>>? = null
+
+    // Loads 19,252 rows. Call it from a background dispatcher, never from composition.
+    @Synchronized
+    private fun ensure(ctx: Context) {
+        if (byPin != null) return
+        val pins = HashMap<String, PincodeHit>(20000)
+        try {
+            ctx.assets.open("pincodes.csv.gz").use { raw ->
+                java.util.zip.GZIPInputStream(raw).bufferedReader().forEachLine { line ->
+                    if (line.isBlank()) return@forEachLine
+                    val parts = line.split(',')
+                    if (parts.size < 2 || parts[0].length != 6) return@forEachLine
+                    val code = parts[1]
+                    pins[parts[0]] = PincodeHit(code, if (parts.size > 2) parts[2] else "", code.isBlank())
+                }
+            }
+        } catch (e: Exception) {
+            // An unreadable asset leaves the table empty; the prefix table below still answers.
+        }
+        val pref = HashMap<String, List<String>>()
+        try {
+            ctx.assets.open("pincode_prefixes.csv.gz").use { raw ->
+                java.util.zip.GZIPInputStream(raw).bufferedReader().forEachLine { line ->
+                    val parts = line.split(',')
+                    if (parts.size == 2 && parts[1].isNotBlank())
+                        pref[parts[0]] = parts[1].trim().split(' ')
+                }
+            }
+        } catch (e: Exception) { }
+        byPrefix = pref
+        byPin = pins
+    }
+
+    fun exact(ctx: Context, pin: String): PincodeHit? {
+        ensure(ctx)
+        return byPin?.get(pin.trim())
+    }
+
+    // Every State a pincode could belong to: the directory first, then the 3-digit prefix.
+    fun candidates(ctx: Context, pin: String): List<String> {
+        ensure(ctx)
+        val p = pin.trim()
+        if (p.length != 6) return emptyList()
+        val hit = byPin?.get(p)
+        if (hit != null && hit.state.isNotBlank()) return listOf(hit.state)
+        if (hit != null && hit.ambiguous) return emptyList()
+        return byPrefix?.get(p.take(3)) ?: emptyList()
+    }
+}
+
+// A GSTIN opens with the two-digit State code of the registration.
+fun stateFromGstin(gstin: String): String? {
+    val g = gstin.trim().take(2)
+    return if (g.length == 2 && g.all { it.isDigit() } && STATE_NAMES.containsKey(g)) g else null
+}
+
+// Where the State in the box came from, so the screen can say it out loud.
+// gstin > pincode > prefix > typed > assumed.
+data class PlaceOfSupply(val code: String, val source: String, val district: String = "")
+
+fun resolvePlaceOfSupply(ctx: Context, pincode: String, gstin: String, typed: String, sellerState: String): PlaceOfSupply {
+    stateFromGstin(gstin)?.let { return PlaceOfSupply(it, "gstin") }
+    val pin = pincode.trim()
+    if (pin.length == 6) {
+        val hit = PincodeDir.exact(ctx, pin)
+        if (hit != null && hit.state.isNotBlank()) return PlaceOfSupply(hit.state, "pincode", hit.district)
+        val cands = PincodeDir.candidates(ctx, pin)
+        if (cands.size == 1) return PlaceOfSupply(cands[0], "prefix")
+        if (cands.size > 1) return PlaceOfSupply("", "ambiguous")
+    }
+    val t = typed.trim().filter { it.isDigit() }.take(2)
+    if (t.length == 2) return PlaceOfSupply(t, "typed")
+    val s = sellerState.trim().filter { it.isDigit() }.take(2)
+    return PlaceOfSupply(if (s.length == 2) s else "21", "assumed")
+}
+
 data class Branch(val code: String, val name: String, val address: String, val pincode: String,
                   val gstin: String, val phone: String, val state: String, val series: String, val nextSerial: Int,
                   // the two letters that begin every invoice number, and the month the counter is in
