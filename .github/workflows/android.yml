@@ -108,3 +108,17 @@ jobs:
       with:
         name: cc-khata-${{ steps.ver.outputs.name }}-release
         path: cc-khata-*-release.apk
+
+    # Robolectric renders the real Compose tree on the JVM, so a screen the emulator cannot
+    # reach can still be looked at. Runs after the APK is uploaded: a screenshot failure must
+    # not cost the build, but it must still fail the run rather than pass quietly.
+    - name: Screenshots (Roborazzi)
+      run: gradle recordRoborazziDebug --no-daemon
+
+    - name: Upload screenshots
+      if: always()
+      uses: actions/upload-artifact@v4
+      with:
+        name: screenshots
+        path: app/build/screenshots/**
+        if-no-files-found: warn

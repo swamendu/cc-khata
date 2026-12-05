@@ -2,6 +2,7 @@ plugins {
     // Kotlin itself comes from AGP 9; the Compose compiler is still its own plugin.
     id("com.android.application")
     id("org.jetbrains.kotlin.plugin.compose")
+    id("io.github.takahirom.roborazzi")
 }
 android {
     namespace = "com.swamendu.cckhata"
@@ -12,10 +13,12 @@ android {
         applicationId = "com.swamendu.cckhata"
         minSdk = 26
         targetSdk = 37
-        versionCode = 14
-        versionName = "1.0.0-PP3.2"
+        versionCode = 15
+        versionName = "1.0.0-PP4.1"
     }
     buildFeatures { compose = true; buildConfig = true }
+    // Robolectric renders the real Compose tree, so it needs the packaged resources.
+    testOptions { unitTests { isIncludeAndroidResources = true } }
     compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }
     // Your own release keystore, supplied by the workflow from repository secrets.
     // Without it the release build is signed with the debug key so it still installs.
@@ -57,4 +60,11 @@ dependencies {
     implementation("androidx.camera:camera-lifecycle:1.7.0")
     implementation("androidx.camera:camera-view:1.7.0")
     debugImplementation("androidx.compose.ui:ui-tooling-preview")
+    testImplementation("junit:junit:4.13.2")
+    testImplementation("org.robolectric:robolectric:4.18.1")
+    testImplementation("io.github.takahirom.roborazzi:roborazzi:1.81.0")
+    testImplementation("io.github.takahirom.roborazzi:roborazzi-compose:1.81.0")
+    testImplementation("io.github.takahirom.roborazzi:roborazzi-junit-rule:1.81.0")
+    testImplementation("androidx.compose.ui:ui-test-junit4")
+    debugImplementation("androidx.compose.ui:ui-test-manifest")
 }

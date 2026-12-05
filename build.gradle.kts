@@ -6,5 +6,6 @@ plugins {
     // required separately, and its version must match the Kotlin AGP ships with
     // (2.2.10, the Kotlin in AGP 9.5.3's own KSP dependency).
     id("com.android.application") version "9.5.3" apply false
+    id("io.github.takahirom.roborazzi") version "1.81.0" apply false
     id("org.jetbrains.kotlin.plugin.compose") version "2.2.10" apply false
 }
