@@ -4,7 +4,6 @@ import android.content.Context
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
-import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performTextInput
@@ -138,7 +137,8 @@ class ScreenshotTest {
         compose.waitForIdle()
         compose.onNodeWithTag("crmSegment").performClick()
         compose.waitForIdle()
-        compose.onNodeWithText("Dormant", substring = true).performClick()
+        // "Dormant" also labels the stat card at the top, so target the menu row itself
+        compose.onNodeWithTag("seg_dormant").performClick()
         compose.waitForIdle()
         Thread.sleep(400)
         compose.waitForIdle()

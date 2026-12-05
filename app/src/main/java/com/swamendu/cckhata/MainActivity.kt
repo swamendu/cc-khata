@@ -4525,6 +4525,7 @@ fun CrmScreen() {
                     modifier = Modifier.heightIn(max = 420.dp).widthIn(min = 250.dp)) {
                     segmentDefs.forEach { (id, label, desc) ->
                         DropdownMenuItem(
+                            modifier = Modifier.testTag("seg_" + id),
                             text = { Column {
                                 Text(label, fontSize = 13.sp, fontWeight = if(seg == id) FontWeight.Bold else FontWeight.Normal)
                                 Text(desc, fontSize = 10.sp, color = Color.Gray)
@@ -4545,6 +4546,7 @@ fun CrmScreen() {
                     modifier = Modifier.widthIn(min = 220.dp)) {
                     sortDefs.forEach { (id, label) ->
                         DropdownMenuItem(
+                            modifier = Modifier.testTag("sort_" + id),
                             text = { Text(label, fontSize = 13.sp, fontWeight = if(sort == id) FontWeight.Bold else FontWeight.Normal) },
                             leadingIcon = { Text(if(sort == id) "\u25cf" else "\u25cb", fontSize = 12.sp, color = Color(0xFF2E7D32)) },
                             onClick = { sort = id; sortMenu = false })
