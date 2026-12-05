@@ -470,7 +470,10 @@ def test_pincode_directory():
                             "cckhata", "MainActivity.kt"), encoding="utf-8").read()
     codes = set(re.findall(r'"(\d{2})" to "', src))
     ok("the app knows at least 36 State codes", len(codes) >= 36)
-    if not ok("the pincode asset ships with the app", os.path.exists(asset)):
+    # ok() returns None, so a guard written as "if not ok(...)" is always true and returns
+    # immediately - that is how every check below this line went unrun since PP-0.4.1.
+    ok("the pincode asset ships with the app", os.path.exists(asset))
+    if not os.path.exists(asset):
         return
     ok("the prefix asset ships with the app", os.path.exists(prefix))
 
@@ -490,6 +493,13 @@ def test_pincode_directory():
        all(c in codes for c, _ in table.values() if c))
     ok("a pincode spanning two States carries no State",
        any(c == "" for c, _ in table.values()))
+    # the bill prints these, so the directory has to answer them. India Post publishes the
+    # district in capitals, and the invoice prints addresses in capitals, so they stay as they are.
+    ok("753003 prints CUTTACK as its district", table.get("753003", ("", ""))[1] == "CUTTACK")
+    ok("753004 prints CUTTACK as its district", table.get("753004", ("", ""))[1] == "CUTTACK")
+    ok("492001 prints RAIPUR as its district", table.get("492001", ("", ""))[1] == "RAIPUR")
+    ok("pincodes covering more than one district carry none",
+       sum(1 for _, d in table.values() if d == "") > 1000)
 
     by_prefix = {}
     with gzip.open(prefix, "rt", encoding="utf-8") as f:

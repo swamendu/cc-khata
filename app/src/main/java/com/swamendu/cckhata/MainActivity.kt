@@ -355,6 +355,15 @@ val STATE_NAMES = mapOf(
 
 fun stateName(code: String): String = STATE_NAMES[code.trim()] ?: "State " + code
 
+// The district for a pincode, for printing. A pincode that covers more than one district
+// carries none in the directory, and an unknown pincode gives nothing at all - both print blank
+// rather than a guess.
+fun districtOfPin(ctx: Context, pin: String): String {
+    val p = pin.trim()
+    if (p.length != 6 || !p.all { it.isDigit() }) return ""
+    return try { PincodeDir.exact(ctx, p)?.district ?: "" } catch (e: Exception) { "" }
+}
+
 // ---------------------------------------------------------------- pincode directory
 // The State decides the tax: same State is CGST+SGST, a different one is IGST. The law asks
 // for the State, not the pincode - so a pincode only ever PROPOSES a State, and a pincode that
@@ -4962,21 +4971,6 @@ fun InvoiceScreen(isQuote: Boolean) {
             OutlinedTextField(bName, {if(!nameLocked) bName=it}, readOnly = nameLocked, label={Text("Name")}, modifier=Modifier.fillMaxWidth(), keyboardOptions=KeyboardOptions(imeAction=ImeAction.Next), keyboardActions=KeyboardActions(onNext={ focusManager.moveFocus(FocusDirection.Down) }))
             OutlinedTextField(bAddr1, {if(!addrReadOnly) bAddr1=it}, readOnly = addrReadOnly, label={Text("Address Line 1")}, modifier=Modifier.fillMaxWidth(), keyboardOptions=KeyboardOptions(imeAction=ImeAction.Next), keyboardActions=KeyboardActions(onNext={ focusManager.moveFocus(FocusDirection.Down) }))
             OutlinedTextField(bAddr2, {if(!addrReadOnly) bAddr2=it}, readOnly = addrReadOnly, label={Text("Address Line 2")}, modifier=Modifier.fillMaxWidth(), keyboardOptions=KeyboardOptions(imeAction=ImeAction.Next), keyboardActions=KeyboardActions(onNext={ focusManager.moveFocus(FocusDirection.Down) }))
-            // State and District sit in the address because that is where a shop reads them.
-            // The pincode fills both; the State Code box further down stays the number the tax uses.
-            Row {
-                OutlinedTextField(bStateName, { v ->
-                    bStateName = v
-                    stateCodeFromName(v)?.let { bState = it; autoState = it }
-                }, readOnly = addrReadOnly, label={Text("State")}, modifier=Modifier.weight(1f),
-                    keyboardOptions=KeyboardOptions(imeAction=ImeAction.Next),
-                    keyboardActions=KeyboardActions(onNext={ focusManager.moveFocus(FocusDirection.Down) }))
-                Spacer(Modifier.width(5.dp))
-                OutlinedTextField(bDistrict, {if(!addrReadOnly) bDistrict=it}, readOnly = addrReadOnly,
-                    label={Text("District")}, modifier=Modifier.weight(1f),
-                    keyboardOptions=KeyboardOptions(imeAction=ImeAction.Next),
-                    keyboardActions=KeyboardActions(onNext={ focusManager.moveFocus(FocusDirection.Down) }))
-            }
             OutlinedTextField(bLandmark, {if(!addrReadOnly) bLandmark=it}, readOnly = addrReadOnly, label={Text("Landmark")}, modifier=Modifier.fillMaxWidth(), keyboardOptions=KeyboardOptions(imeAction=ImeAction.Next), keyboardActions=KeyboardActions(onNext={ focusManager.moveFocus(FocusDirection.Down) }))
             OutlinedTextField(bPincode, {if(!addrReadOnly) bPincode=it}, readOnly = addrReadOnly, label={Text("Pincode")}, keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Number, imeAction=ImeAction.Next), keyboardActions=KeyboardActions(onNext={ focusManager.moveFocus(FocusDirection.Down) }), modifier=Modifier.fillMaxWidth())
             OutlinedTextField(bPhone, {
@@ -5005,6 +4999,21 @@ fun InvoiceScreen(isQuote: Boolean) {
                 }
             }, label={Text("Phone")}, keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Phone, imeAction=ImeAction.Next), modifier=Modifier.fillMaxWidth(), keyboardActions=KeyboardActions(onNext={ focusManager.moveFocus(FocusDirection.Down) }))
             Row { OutlinedTextField(bGst, {if(!nameLocked) bGst=it}, readOnly = nameLocked, label={Text("GSTIN")}, modifier=Modifier.weight(1f), keyboardOptions=KeyboardOptions(imeAction=ImeAction.Next), keyboardActions=KeyboardActions(onNext={ focusManager.moveFocus(FocusDirection.Down) })); Spacer(Modifier.width(5.dp)); OutlinedTextField(bState, {if(!nameLocked) bState=it}, readOnly = nameLocked, label={Text("State Code")}, keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Number, imeAction=ImeAction.Next), modifier=Modifier.weight(1f), keyboardActions=KeyboardActions(onNext={ focusManager.moveFocus(FocusDirection.Down) })) }
+            // District then State, at the foot of Buyer Details, right under the pincode that
+            // fills them. District first, because that is the order the address is written in.
+            Row {
+                OutlinedTextField(bDistrict, {if(!addrReadOnly) bDistrict=it}, readOnly = addrReadOnly,
+                    label={Text("District")}, modifier=Modifier.weight(1f),
+                    keyboardOptions=KeyboardOptions(imeAction=ImeAction.Next),
+                    keyboardActions=KeyboardActions(onNext={ focusManager.moveFocus(FocusDirection.Down) }))
+                Spacer(Modifier.width(5.dp))
+                OutlinedTextField(bStateName, { v ->
+                    bStateName = v
+                    stateCodeFromName(v)?.let { bState = it; autoState = it }
+                }, readOnly = addrReadOnly, label={Text("State")}, modifier=Modifier.weight(1f),
+                    keyboardOptions=KeyboardOptions(imeAction=ImeAction.Next),
+                    keyboardActions=KeyboardActions(onNext={ focusManager.moveFocus(FocusDirection.Down) }))
+            }
             val posInter = posState.trim().isNotEmpty() && posState.trim() != sellerState.trim()
             if (stateSource == "ambiguous")
                 Text("\u26a0 This pincode covers more than one State - choose the State yourself.", fontSize = 11.sp, color = Color(0xFFB26A00))
@@ -11876,20 +11885,30 @@ fun createPdf(ctx: Context, isQuote: Boolean, invNo: String, date: String, payMo
     val qX=midX+(m+w-midX)/2; val labX=midX+4f; val labW=qX-labX-4f; val valX=qX+4f; val valW=(m+w)-valX-6f
     val nameP=Paint(p).apply{textSize=12f; isFakeBoldText=true; textAlign=Paint.Align.LEFT}
     val bodyP=Paint(p).apply{textSize=9f; isFakeBoldText=false; textAlign=Paint.Align.LEFT}
+    // The shop's own State: the GSTIN opens with it, and Settings carries it when there is no GSTIN.
+    val sStateCode = stateFromGstin(sGst)
+        ?: (ctx.getSharedPreferences("penkhata_data", Context.MODE_PRIVATE).getString("sState", "21") ?: "21")
+    val sDistrictLine = districtOfPin(ctx, sPincode).let { if(it.isBlank()) "" else "District: $it" }
+    val sStateLine = if(sStateCode.isBlank()) "" else "State: " + stateName(sStateCode) + " (" + sStateCode + ")"
     val sDetail=listOf(
         if(sLandmark.isBlank()) "" else "Landmark: $sLandmark",
         if(sPincode.isBlank()) "" else "Pincode: $sPincode",
+        sDistrictLine,
+        sStateLine,
         if(sPhone.isBlank()) "" else "Ph: $sPhone",
         sEmail
     )
     val sGstLine=if(sGst.isBlank()) "" else "GSTIN: $sGst"
     val bGstLine=if(bGst.isBlank()) "" else "GSTIN: $bGst"
-    val bStateLine = if(bState.isBlank()) "" else
-        "State: $bState  \u00b7  Place of Supply: " + bState + " - " + stateName(bState)
+    val bDistrictLine = districtOfPin(ctx, bPincode).let { if(it.isBlank()) "" else "District: $it" }
+    val bStateNameLine = if(bState.isBlank()) "" else "State: " + stateName(bState) + " (" + bState + ")"
+    val bStateLine = if(bState.isBlank()) "" else "Place of Supply: " + bState + " - " + stateName(bState)
     val bAddr2Shown = if(bAddr2.trim().equals(bAddr1.trim(), true)) "" else bAddr2
     val bDetail=listOf(bAddr1, bAddr2Shown,
         if(bLandmark.isBlank()) "" else "Landmark: $bLandmark",
         if(bPincode.isBlank()) "" else "Pincode: $bPincode",
+        bDistrictLine,
+        bStateNameLine,
         if(bPhone.isBlank()) "" else "Ph: $bPhone")
     fun linesH(lines: List<String>): Float = lines.fold(0f) { acc, t -> acc + blockHeight(t, bodyP, leftW) }
     val sellerH=blockHeight(sName,nameP,leftW)+2f+blockHeight(sAddr,bodyP,leftW)+linesH(sDetail)+blockHeight(sGstLine,bodyP,leftW)+pad
