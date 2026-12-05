@@ -4707,7 +4707,20 @@ fun LoginScreen(prefs: android.content.SharedPreferences, unlock: () -> Unit) {
 }
 
 @Composable
+// RESET, and a bill just saved, both rebuild this form from nothing. Clearing the fields by
+// hand is how the customer lock outlived a RESET: nameLocked was never on the list, and neither
+// was any field added after it. A new key re-creates every value, including the ones nobody
+// remembered to add to a list.
+@Composable
 fun InvoiceScreen(isQuote: Boolean) {
+    var formKey by rememberSaveable { mutableStateOf(0) }
+    key(formKey) {
+        BillForm(isQuote = isQuote, onNewBill = { formKey++ })
+    }
+}
+
+@Composable
+fun BillForm(isQuote: Boolean, onNewBill: () -> Unit) {
     val focusManager = LocalFocusManager.current
     val ctx = LocalContext.current
     val prefs = remember { ctx.getSharedPreferences("penkhata_data", android.content.Context.MODE_PRIVATE) }
@@ -4816,16 +4829,6 @@ fun InvoiceScreen(isQuote: Boolean) {
     val scope = rememberCoroutineScope()
     var busy by remember { mutableStateOf(false) }
 
-    fun clearBill() {
-        invNo = nextInvoiceNo(ctx, prefs)
-        bName=""; bAddr1=""; bAddr2=""; bLandmark=""; bPincode=""; bPhone=""; bGst=""; bState=""
-        bDistrict=""; bStateName=""; autoDistrict=""; autoState=""
-        items = emptyList()
-        billDisc=""; exchange=""; cash=""; upi=""; card=""; finance=""
-        payMode=""; delNote=""
-        finOn = false; finLender = ""; finTenure = "6"; finLoanId = ""; finDisb = ""; finEmi = ""
-        cardType = "Credit"; advAction = "KEEP"
-    }
 
     // Pay Mode follows the Cash / UPI / Card amounts, so it never contradicts them.
     val autoPayMode = listOf(
@@ -4936,7 +4939,7 @@ fun InvoiceScreen(isQuote: Boolean) {
     Column(Modifier.padding(16.dp).verticalScroll(rememberScrollState())) {
         Row(horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
             Text(if(isQuote) "QUOTATION" else "TAX INVOICE", fontSize = 24.sp, fontWeight = FontWeight.Bold, color=Color.Blue)
-            TextButton(onClick = { clearBill(); Toast.makeText(ctx, "Cleared", Toast.LENGTH_SHORT).show() }) { Text("RESET", color = Color.Red) }
+            TextButton(onClick = { onNewBill(); Toast.makeText(ctx, "Cleared", Toast.LENGTH_SHORT).show() }) { Text("RESET", color = Color.Red) }
         }
         Card(Modifier.padding(vertical=5.dp)) { Column(Modifier.padding(10.dp)) {
             OutlinedTextField(invNo, {invNo=it}, label={Text("Inv No")}, modifier=Modifier.fillMaxWidth(), keyboardOptions=KeyboardOptions(imeAction=ImeAction.Next), keyboardActions=KeyboardActions(onNext={ focusManager.moveFocus(FocusDirection.Down) }))
@@ -5428,11 +5431,13 @@ fun InvoiceScreen(isQuote: Boolean) {
                                     0.0, "Cash", disbAmt, "PENDING", "",
                                     System.currentTimeMillis()))
                             }
-                            bumpInvoiceNo(ctx, prefs); clearBill()
+                            bumpInvoiceNo(ctx, prefs)
                             deductStock(ctx, snapItems)
                         }
                         // the invoice is saved; sharing is done later from Files -> Bills
                         Toast.makeText(ctx, "Invoice saved - find it under Files \u2192 Bills", Toast.LENGTH_LONG).show()
+                        // the bill is written and the number has moved: start the next one from nothing
+                        onNewBill()
                     }
                 }
                 }

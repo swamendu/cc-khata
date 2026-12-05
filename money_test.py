@@ -652,6 +652,22 @@ def test_a_bill_may_only_carry_stock():
                         ("mobile", "350600000000311", "REDMI NOTE 15 8/256", 1)]), None)
 
 
+def test_reset_rebuilds_the_bill_form():
+    """A hand-written reset list drifts: nameLocked was never on it, so RESET left the buyer
+    locked to a customer whose details it had just erased. This guards the shape of the fix,
+    so the list cannot quietly come back.
+    """
+    import os
+    root = os.path.dirname(os.path.abspath(__file__))
+    src = open(os.path.join(root, "app", "src", "main", "java", "com", "swamendu",
+                            "cckhata", "MainActivity.kt"), encoding="utf-8").read()
+    ok("the bill form is its own composable", "fun BillForm(" in src)
+    ok("RESET and a saved bill rebuild it from a key", "key(formKey)" in src)
+    ok("nothing calls the hand-written clearBill any more", "clearBill" not in src)
+    ok("the customer lock cannot outlive a reset by being left out of a list",
+       "onNewBill()" in src)
+
+
 def test_state_box_takes_a_name_or_a_code():
     """The State box accepts "Odisha", "odis" or "21", and always answers with the code.
 
@@ -1309,6 +1325,7 @@ def main():
                test_pincode_directory,
                test_state_box_takes_a_name_or_a_code,
                test_a_bill_may_only_carry_stock,
+               test_reset_rebuilds_the_bill_form,
                test_table_13_adds_up,
                test_cash_limit_section_186,
                test_the_two_mandatory_gates,
