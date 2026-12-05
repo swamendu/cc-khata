@@ -652,6 +652,116 @@ def test_a_bill_may_only_carry_stock():
                         ("mobile", "350600000000311", "REDMI NOTE 15 8/256", 1)]), None)
 
 
+def test_hsn_rate_import():
+    """Mirrors parseCsv and parseHsnTable: read a CA's rate list and find the HSN and Rate columns.
+
+    A wrong rate imported silently would mis-tax every bill carrying that HSN, which is why the
+    screen shows what it read before it writes anything.
+    """
+    def parse_csv(text):
+        rows, row, cell, in_q, i = [], [], "", False, 0
+        while i < len(text):
+            ch = text[i]
+            if in_q:
+                if ch == '"':
+                    if i + 1 < len(text) and text[i + 1] == '"':
+                        cell += '"'; i += 1
+                    else:
+                        in_q = False
+                else:
+                    cell += ch
+            else:
+                if ch == '"':
+                    in_q = True
+                elif ch == ',':
+                    row.append(cell); cell = ""
+                elif ch == "\n":
+                    row.append(cell); rows.append(row); row, cell = [], ""
+                elif ch == "\r":
+                    pass
+                else:
+                    cell += ch
+            i += 1
+        if cell or row:
+            row.append(cell); rows.append(row)
+        return rows
+
+    def clean(x):
+        return x.replace("\ufeff", "").strip().strip('"').strip()
+
+    def parse_table(table):
+        hsn_col = rate_col = header_at = -1
+        for idx, row in enumerate(table):
+            cells = [clean(c).lower() for c in row]
+            h = next((j for j, c in enumerate(cells)
+                      if c in ("hsn", "hsn code", "hsn/sac") or c.startswith("hsn ")), -1)
+            named = next((j for j, c in enumerate(cells)
+                          if c == "rate" or c.startswith("rate") or c in ("gst", "gst %", "gst rate", "tax rate")
+                          or "gst rate" in c), -1)
+            loose = next((j for j, c in enumerate(cells)
+                          if "gst" in c or "tax" in c or "%" in c), -1)
+            r = named if named >= 0 else loose
+            if h >= 0 and r >= 0 and h != r:
+                hsn_col, rate_col, header_at = h, r, idx
+                break
+        if header_at < 0:
+            return None, 0
+        out, skipped = {}, 0
+        for idx in range(header_at + 1, len(table)):
+            row = table[idx]
+            code_raw = clean(row[hsn_col]) if hsn_col < len(row) else ""
+            rate_raw = clean(row[rate_col]) if rate_col < len(row) else ""
+            if not code_raw and not rate_raw:
+                continue
+            code = "".join(ch for ch in code_raw if ch.isdigit())
+            try:
+                rate = float(rate_raw.replace("%", "").strip())
+            except ValueError:
+                rate = None
+            if len(code) < 2 or len(code) > 8 or rate is None or rate < 0 or rate > 100:
+                skipped += 1
+                continue
+            out[code] = rate
+        return out, skipped
+
+    simple = parse_csv("HSN,Rate\n8517,18\n8504,18\n")
+    ok("a plain two column CSV is read", simple == [["HSN", "Rate"], ["8517", "18"], ["8504", "18"]])
+    rows, skipped = parse_table(simple)
+    check("both codes are read", len(rows), 2)
+    check("8517 is 18 per cent", rows.get("8517"), 18.0)
+
+    with_preamble = parse_csv("Rate list w.e.f. 15-09-2025\n\nHSN Code,Description,GST %\n8517,Phones,18\n")
+    rows, _ = parse_table(with_preamble)
+    check("the header is found under a preamble", rows.get("8517"), 18.0)
+
+    junk = parse_csv("HSN,Rate\n8517,18\nabc,18\n8504,not a rate\n8501,150\n,,\n8502,12\n")
+    rows, skipped = parse_table(junk)
+    check("good rows survive the junk", len(rows), 2)
+    check("the junk is counted, not guessed at", skipped, 3)
+    check("a rate over 100 is refused", rows.get("8501"), None)
+    check("a good row after the junk is kept", rows.get("8502"), 12.0)
+
+    dup = parse_csv("HSN,Rate\n8517,18\n8517,12\n")
+    rows, _ = parse_table(dup)
+    check("a later row corrects an earlier one", rows.get("8517"), 12.0)
+    check("and only one row is written", len(rows), 1)
+
+    trap = parse_csv("HSN,Description,Taxable Value,Rate\n8517,Phones,1000,18\n")
+    rows, _ = parse_table(trap)
+    check("Taxable Value is not mistaken for the rate", rows.get("8517"), 18.0)
+
+    quoted = parse_csv('HSN,Rate\n"8517, with comma",18\n')
+    rows, skipped = parse_table(quoted)
+    check("a quoted comma does not split the row", skipped, 0)
+
+    rows, _ = parse_table(parse_csv("Item,Qty\nPhones,4\n"))
+    ok("a file with no HSN column is refused", rows is None)
+
+    blank = parse_csv("HSN,Rate\n,,\n")
+    rows, skipped = parse_table(blank)
+    ok("a file with a header and no rows yields nothing", rows == {})
+
+
 def test_reset_rebuilds_the_bill_form():
     """A hand-written reset list drifts: nameLocked was never on it, so RESET left the buyer
     locked to a customer whose details it had just erased. This guards the shape of the fix,
@@ -1326,6 +1436,7 @@ def main():
                test_state_box_takes_a_name_or_a_code,
                test_a_bill_may_only_carry_stock,
                test_reset_rebuilds_the_bill_form,
+               test_hsn_rate_import,
                test_table_13_adds_up,
                test_cash_limit_section_186,
                test_the_two_mandatory_gates,

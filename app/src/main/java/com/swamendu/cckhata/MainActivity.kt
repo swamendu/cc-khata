@@ -1568,6 +1568,7 @@ class MainActivity : FragmentActivity() {
         const val RC_PRICE_LIST = 4211
         const val RC_GSTR1 = 4212
         const val RC_MERGE = 4213
+        const val RC_HSN = 4214
         const val RC_XLSX_REPORT = 4209
         const val RC_BILLS_XLSX = 4210
         val pickers = mutableMapOf<Int, (android.net.Uri?) -> Unit>()
@@ -3407,6 +3408,8 @@ fun GstScreen() {
     var rateFrom by remember { mutableStateOf(SimpleDateFormat("dd-MMM-yyyy", Locale.ENGLISH).format(Date())) }
     var rateMsg by remember { mutableStateOf("") }
     var rateReload by remember { mutableStateOf(0) }
+    var hsnPreview by remember { mutableStateOf<HsnParse?>(null) }
+    var hsnFileName by remember { mutableStateOf("") }
     val hsnRates by produceState(initialValue = emptyList<Triple<String, Double, Long>>(), rateReload) {
         value = withContext(Dispatchers.IO) { loadHsnRates(ctx) }
     }
@@ -3580,6 +3583,60 @@ fun GstScreen() {
                         Text(rate.toString() + "%", fontSize = 10.sp, color = Color(0xFF465046))
                     }
                 }
+            }
+            Spacer(Modifier.height(6.dp))
+            OutlinedButton(onClick = {
+                val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+                    addCategory(Intent.CATEGORY_OPENABLE)
+                    type = "*/*"
+                    putExtra(Intent.EXTRA_MIME_TYPES, arrayOf(
+                        "text/csv", "text/comma-separated-values", "application/csv",
+                        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"))
+                }
+                launchPicker(ctx, intent, MainActivity.RC_HSN) { uri ->
+                    if(uri == null) return@launchPicker
+                    scope.launch {
+                        hsnFileName = uri.lastPathSegment ?: "file"
+                        hsnPreview = withContext(Dispatchers.IO) { readHsnFile(ctx, uri) }
+                    }
+                }
+            }, modifier = Modifier.fillMaxWidth()) { Text("IMPORT RATES FROM A FILE (CSV or XLSX)", fontSize = 10.sp) }
+            val pv = hsnPreview
+            if(pv != null) {
+                Card(Modifier.fillMaxWidth().padding(top = 6.dp)) { Column(Modifier.padding(10.dp)) {
+                    Text("PREVIEW \u00b7 " + hsnFileName, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                    if(pv.error != null) {
+                        Text(pv.error, fontSize = 11.sp, color = Color.Red, modifier = Modifier.padding(top = 4.dp))
+                        OutlinedButton(onClick = { hsnPreview = null }, modifier = Modifier.padding(top = 4.dp)) { Text("CLOSE", fontSize = 10.sp) }
+                    } else {
+                        val changed = pv.rows.count { r -> hsnRates.none { it.first == r.hsn && Math.abs(it.second - r.rate) < 0.001 } }
+                        Text(pv.rows.size.toString() + " rate(s) read" +
+                             (if(pv.skipped > 0) "  \u00b7  " + pv.skipped + " row(s) skipped" else "") +
+                             "  \u00b7  " + changed + " new or changed", fontSize = 11.sp, color = Color(0xFF465046))
+                        pv.rows.take(8).forEach { r ->
+                            Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween) {
+                                Text(r.hsn, fontSize = 10.sp)
+                                Text(r.rate.toString() + "%", fontSize = 10.sp)
+                            }
+                        }
+                        if(pv.rows.size > 8) Text("and " + (pv.rows.size - 8) + " more", fontSize = 10.sp, color = Color.Gray)
+                        Text("Nothing is written until you press APPLY.", fontSize = 9.sp, color = Color.Gray)
+                        Row(Modifier.fillMaxWidth().padding(top = 6.dp)) {
+                            Button(onClick = {
+                                scope.launch {
+                                    val n = withContext(Dispatchers.IO) { applyHsnRates(ctx, pv.rows) }
+                                    rateMsg = "HSN rates updated: " + n
+                                    hsnPreview = null
+                                    rateReload++
+                                }
+                            }, modifier = Modifier.weight(1f)) { Text("APPLY", fontSize = 11.sp) }
+                            Spacer(Modifier.width(6.dp))
+                            OutlinedButton(onClick = { hsnPreview = null }, modifier = Modifier.weight(1f)) {
+                                Text("CANCEL", fontSize = 11.sp)
+                            }
+                        }
+                    }
+                }}
             }
         }
 
@@ -9800,6 +9857,90 @@ fun setHsnRate(ctx: Context, hsn: String, rate: Double, effectiveMs: Long, note:
             true
         } finally { w.endTransaction() }
     } catch(e: Exception) { noteLoadError("rate change", e); false }
+}
+
+// ---------------------------------------------------------------- HSN rate import
+// A CA sends the rate list as a spreadsheet or a CSV. This reads it, finds the HSN and Rate
+// columns by their header, and shows what it found before anything is written - a wrong rate
+// imported silently would mis-tax every bill that carries that HSN.
+data class HsnRow(val hsn: String, val rate: Double, val line: Int)
+data class HsnParse(val rows: List<HsnRow>, val skipped: Int, val error: String? = null)
+
+// A small CSV reader: quotes, doubled quotes, commas inside quotes, CRLF.
+fun parseCsv(text: String): List<List<String>> {
+    val rows = mutableListOf<List<String>>()
+    var cell = StringBuilder(); var row = mutableListOf<String>(); var inQuotes = false
+    var i = 0
+    while (i < text.length) {
+        val ch = text[i]
+        if (inQuotes) {
+            if (ch == '"') {
+                if (i + 1 < text.length && text[i + 1] == '"') { cell.append('"'); i++ } else inQuotes = false
+            } else cell.append(ch)
+        } else when (ch) {
+            '"' -> inQuotes = true
+            ',' -> { row.add(cell.toString()); cell = StringBuilder() }
+            '\n' -> { row.add(cell.toString()); rows.add(row); row = mutableListOf(); cell = StringBuilder() }
+            '\r' -> { }
+            else -> cell.append(ch)
+        }
+        i++
+    }
+    if (cell.isNotEmpty() || row.isNotEmpty()) { row.add(cell.toString()); rows.add(row) }
+    return rows
+}
+
+fun parseHsnTable(table: List<List<String>>): HsnParse {
+    fun clean(s: String) = s.replace("\uFEFF", "").trim().trim('"').trim()
+    var hsnCol = -1; var rateCol = -1; var headerAt = -1
+    for ((i, row) in table.withIndex()) {
+        val cells = row.map { clean(it).lowercase() }
+        val h = cells.indexOfFirst { it == "hsn" || it == "hsn code" || it == "hsn/sac" || it.startsWith("hsn ") }
+        // a column actually called Rate or GST wins over anything that merely mentions tax,
+        // otherwise "Taxable Value" would be read as the rate
+        val rNamed = cells.indexOfFirst { it == "rate" || it.startsWith("rate") || it == "gst" || it == "gst %" ||
+                                           it == "gst rate" || it == "tax rate" || it.contains("gst rate") }
+        val rLoose = cells.indexOfFirst { it.contains("gst") || it.contains("tax") || it.contains("%") }
+        val r = if (rNamed >= 0) rNamed else rLoose
+        if (h >= 0 && r >= 0 && h != r) { hsnCol = h; rateCol = r; headerAt = i; break }
+    }
+    if (headerAt < 0) return HsnParse(emptyList(), 0, "No HSN and Rate columns in that file. The header row must name them.")
+    val out = LinkedHashMap<String, HsnRow>()
+    var skipped = 0
+    for (i in headerAt + 1 until table.size) {
+        val row = table[i]
+        val codeRaw = clean(row.getOrNull(hsnCol) ?: "")
+        val rateRaw = clean(row.getOrNull(rateCol) ?: "")
+        if (codeRaw.isBlank() && rateRaw.isBlank()) continue
+        val code = codeRaw.filter { it.isDigit() }
+        val rate = rateRaw.replace("%", "").trim().toDoubleOrNull()
+        if (code.length !in 2..8 || rate == null || rate < 0.0 || rate > 100.0) { skipped++; continue }
+        // a later row for the same code is a correction, so it replaces the earlier one
+        out[code] = HsnRow(code, rate, i + 1)
+    }
+    if (out.isEmpty()) return HsnParse(emptyList(), skipped, "No usable rows in that file: " + skipped + " skipped.")
+    return HsnParse(out.values.toList(), skipped, null)
+}
+
+fun readHsnFile(ctx: Context, uri: android.net.Uri): HsnParse {
+    val name = (uri.lastPathSegment ?: "").lowercase()
+    val mime = try { ctx.contentResolver.getType(uri) ?: "" } catch (e: Exception) { "" }
+    return try {
+        if (mime.contains("spreadsheet") || name.endsWith(".xlsx")) parseHsnTable(readXlsxRows(ctx, uri))
+        else {
+            val text = ctx.contentResolver.openInputStream(uri)?.use { it.bufferedReader().readText() } ?: ""
+            parseHsnTable(parseCsv(text))
+        }
+    } catch (e: Exception) {
+        HsnParse(emptyList(), 0, "Could not read that file: " + (e.message ?: "unknown"))
+    }
+}
+
+fun applyHsnRates(ctx: Context, rows: List<HsnRow>): Int {
+    val now = System.currentTimeMillis()
+    var n = 0
+    for (r in rows) if (setHsnRate(ctx, r.hsn, r.rate, now, "imported")) n++
+    return n
 }
 
 fun saveTradeIn(ctx: Context, t: TradeIn): Long = try {
