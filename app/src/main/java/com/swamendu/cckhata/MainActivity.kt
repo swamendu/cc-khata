@@ -96,7 +96,7 @@ import java.util.zip.ZipOutputStream
 // it, and locking then would replace the screen holding the pending result.
 var pickerInFlight by mutableStateOf(false)
 
-const val APP_VERSION = "9.82 · P4.3"
+val APP_VERSION: String = BuildConfig.VERSION_NAME
 
 data class InvItem(val desc: String, val serial: String, val hsn: String, val qty: Double, val rate: Double, val unit: String, val taxRate: Double, val discount: Double = 0.0,
                    val brand: String = "", val cls: String = "",
@@ -1606,9 +1606,9 @@ fun OnboardingScreen(onDone: (multi: Boolean, dest: String) -> Unit) {
                 Box(
                     Modifier.size(96.dp).background(Color(0xFF2E7D32), androidx.compose.foundation.shape.RoundedCornerShape(24.dp)),
                     contentAlignment = Alignment.Center
-                ) { Text("PK", fontSize = 34.sp, fontWeight = FontWeight.Bold, color = Color.White) }
+                ) { Text("CK", fontSize = 34.sp, fontWeight = FontWeight.Bold, color = Color.White) }
                 Spacer(Modifier.height(12.dp))
-                Text("PenKhata", fontSize = 22.sp, fontWeight = FontWeight.Bold, color = Color(0xFF2E7D32))
+                Text("cc khata", fontSize = 22.sp, fontWeight = FontWeight.Bold, color = Color(0xFF2E7D32))
                 Text("Billing, stock and customers", fontSize = 13.sp, color = Color.Gray)
             }
             "outlet" -> Column(Modifier.fillMaxWidth().padding(24.dp)) {
@@ -1702,7 +1702,7 @@ fun askBiometric(activity: FragmentActivity, onUnlocked: () -> Unit, onUsePin: (
                 override fun onAuthenticationError(errorCode: Int, errString: CharSequence) { onUsePin() }
             })
         prompt.authenticate(BiometricPrompt.PromptInfo.Builder()
-            .setTitle("Unlock PenKhata")
+            .setTitle("Unlock cc khata")
             .setSubtitle("Use your fingerprint")
             .setNegativeButtonText("Use PIN")
             .setAllowedAuthenticators(BiometricManager.Authenticators.BIOMETRIC_WEAK)
@@ -1791,7 +1791,7 @@ fun MainAppScreen() {
     BackHandler(enabled = !isLocked) { showExit = true }
     if(showExit) AlertDialog(
         onDismissRequest = { showExit = false },
-        title = { Text("Exit PenKhata?") },
+        title = { Text("Exit cc khata?") },
         text = { Text("A backup is saved first, so nothing is lost. Bills, stock and settings stay on this phone.") },
         confirmButton = { TextButton(onClick = {
             if(!exiting) {
@@ -1835,7 +1835,7 @@ fun MainAppScreen() {
         }) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
             Text("\u2630", fontSize = 22.sp, modifier = Modifier.clickable { menuOpen = true }.padding(8.dp))
-            Text(activeBranchCode(prefs).ifBlank { "PenKhata" }, fontSize = 13.sp, color = Color.Gray, modifier = Modifier.weight(1f))
+            Text(activeBranchCode(prefs).ifBlank { "cc khata" }, fontSize = 13.sp, color = Color.Gray, modifier = Modifier.weight(1f))
             Text(activeRole(prefs), fontSize = 11.sp, color = Color.Gray)
         }
         Box(Modifier.weight(1f)) { key(dataVersion) { when(currentScreen) {
@@ -2066,7 +2066,7 @@ fun BillsScreen() {
                     Text("LATER", fontSize = 10.sp)
                 }
                 TextButton(onClick = {
-                    val name = "penkhata-backup-" + SimpleDateFormat("yyyyMMdd-HHmm", Locale.ENGLISH).format(Date())
+                    val name = "cc-khata-backup-" + SimpleDateFormat("yyyyMMdd-HHmm", Locale.ENGLISH).format(Date())
                     launchPicker(ctx, createDocIntent("application/zip", "$name.zip"), MainActivity.RC_BACKUP) { uri ->
                         if(uri == null) return@launchPicker
                         scope.launch {
@@ -7481,12 +7481,12 @@ fun monthlySales(ctx: Context, months: Int): List<Pair<String, Double>> {
             Spacer(Modifier.height(8.dp))
             Button(onClick = {
                 pickerInFlight = true
-                launchPicker(ctx, createDocIntent("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "PenKhata-export-" + SimpleDateFormat("yyyyMMdd", Locale.ENGLISH).format(Date()) + ".xlsx"), MainActivity.RC_XLSX) { uri -> writeWorkbook(uri) }
+                launchPicker(ctx, createDocIntent("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "cc-khata-export-" + SimpleDateFormat("yyyyMMdd", Locale.ENGLISH).format(Date()) + ".xlsx"), MainActivity.RC_XLSX) { uri -> writeWorkbook(uri) }
             }, modifier = Modifier.fillMaxWidth()) { Text("EXPORT XLSX") }
             Spacer(Modifier.height(6.dp))
             Button(onClick = {
                 pickerInFlight = true
-                launchPicker(ctx, createDocIntent("text/csv", "PenKhata-bills-" + SimpleDateFormat("MMMyyyy", Locale.ENGLISH).format(Date(startMs)) + ".csv"), MainActivity.RC_CSV) { uri -> writeCsv(uri) }
+                launchPicker(ctx, createDocIntent("text/csv", "cc-khata-bills-" + SimpleDateFormat("MMMyyyy", Locale.ENGLISH).format(Date(startMs)) + ".csv"), MainActivity.RC_CSV) { uri -> writeCsv(uri) }
             }, modifier = Modifier.fillMaxWidth()) { Text("EXPORT CSV (THIS MONTH)") }
             Spacer(Modifier.height(6.dp))
             Button(onClick = {
@@ -7803,7 +7803,7 @@ Card(Modifier.fillMaxWidth().padding(bottom = 6.dp)) { Column(Modifier.padding(1
         }
     }
 }}
-OutlinedTextField(sName,{sName=it},label={Text("Firm Name")},modifier=Modifier.fillMaxWidth(), keyboardOptions=KeyboardOptions(imeAction=ImeAction.Next), keyboardActions=KeyboardActions(onNext={ focusManager.moveFocus(FocusDirection.Down) })); OutlinedTextField(sState,{sState=it},label={Text("My State Code (GST, e.g. 21)")},keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Number, imeAction=ImeAction.Next),modifier=Modifier.fillMaxWidth(), keyboardActions=KeyboardActions(onNext={ focusManager.moveFocus(FocusDirection.Down) })); OutlinedTextField(sPrefix,{sPrefix=it},label={Text("Invoice Prefix")},modifier=Modifier.fillMaxWidth(), keyboardOptions=KeyboardOptions(imeAction=ImeAction.Next), keyboardActions=KeyboardActions(onNext={ focusManager.moveFocus(FocusDirection.Down) })); OutlinedTextField(sAddr1,{sAddr1=it},label={Text("Address Line 1")},modifier=Modifier.fillMaxWidth(), keyboardOptions=KeyboardOptions(imeAction=ImeAction.Next), keyboardActions=KeyboardActions(onNext={ focusManager.moveFocus(FocusDirection.Down) })); OutlinedTextField(sAddr2,{sAddr2=it},label={Text("Address Line 2")},modifier=Modifier.fillMaxWidth(), keyboardOptions=KeyboardOptions(imeAction=ImeAction.Next), keyboardActions=KeyboardActions(onNext={ focusManager.moveFocus(FocusDirection.Down) })); OutlinedTextField(sPhone,{sPhone=it},label={Text("Phone")},keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Phone, imeAction=ImeAction.Next),modifier=Modifier.fillMaxWidth(), keyboardActions=KeyboardActions(onNext={ focusManager.moveFocus(FocusDirection.Down) })); OutlinedTextField(sEmail,{sEmail=it},label={Text("Email")},keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Email, imeAction=ImeAction.Next),modifier=Modifier.fillMaxWidth(), keyboardActions=KeyboardActions(onNext={ focusManager.moveFocus(FocusDirection.Down) })); OutlinedTextField(sLandmark,{sLandmark=it},label={Text("Landmark")},modifier=Modifier.fillMaxWidth(), keyboardOptions=KeyboardOptions(imeAction=ImeAction.Next), keyboardActions=KeyboardActions(onNext={ focusManager.moveFocus(FocusDirection.Down) })); OutlinedTextField(sPincode,{sPincode=it},label={Text("Pincode")},keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Number, imeAction=ImeAction.Next),modifier=Modifier.fillMaxWidth(), keyboardActions=KeyboardActions(onNext={ focusManager.moveFocus(FocusDirection.Down) })); OutlinedTextField(sUpi,{sUpi=it},label={Text("UPI ID (for the payment QR)")},modifier=Modifier.fillMaxWidth(), keyboardOptions=KeyboardOptions(imeAction=ImeAction.Next), keyboardActions=KeyboardActions(onNext={ focusManager.moveFocus(FocusDirection.Down) })); OutlinedTextField(sGst,{sGst=it},label={Text("GSTIN")},modifier=Modifier.fillMaxWidth(), keyboardOptions=KeyboardOptions(imeAction=ImeAction.Next), keyboardActions=KeyboardActions(onNext={ focusManager.moveFocus(FocusDirection.Down) })); OutlinedTextField(sBank,{sBank=it},label={Text("Bank Name & Acc")},modifier=Modifier.fillMaxWidth(), keyboardOptions=KeyboardOptions(imeAction=ImeAction.Next), keyboardActions=KeyboardActions(onNext={ focusManager.moveFocus(FocusDirection.Down) })); OutlinedTextField(sIfsc,{sIfsc=it},label={Text("IFSC")},modifier=Modifier.fillMaxWidth(), keyboardOptions=KeyboardOptions(imeAction=ImeAction.Next), keyboardActions=KeyboardActions(onNext={ focusManager.moveFocus(FocusDirection.Down) })); OutlinedTextField(sJuris,{sJuris=it},label={Text("Jurisdiction")},modifier=Modifier.fillMaxWidth(), keyboardOptions=KeyboardOptions(imeAction=ImeAction.Next), keyboardActions=KeyboardActions(onNext={ focusManager.moveFocus(FocusDirection.Down) })); OutlinedTextField(defTax,{defTax=it},label={Text("Default Tax %")},keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Number, imeAction=ImeAction.Next),modifier=Modifier.fillMaxWidth(), keyboardActions=KeyboardActions(onNext={ focusManager.moveFocus(FocusDirection.Down) })); Text("PenKhata "+APP_VERSION, fontSize=12.sp, color=Color.Gray, modifier=Modifier.padding(top=8.dp)); val dbBills by produceState(initialValue = -1, ctx) { value = withContext(Dispatchers.IO) { countRows(ctx, "bills") } }; val dbStock by produceState(initialValue = -1, ctx) { value = withContext(Dispatchers.IO) { countRows(ctx, "stock") } }; Text("Database: " + (if(dbBills < 0) "reading..." else "$dbBills bills, $dbStock stock lines"), fontSize=12.sp, color=Color.Gray); Button(onClick={prefs.edit().putString("sName",sName).putString("sState",sState).putString("sPrefix",sPrefix).putString("sAddr1",sAddr1).putString("sAddr2",sAddr2).putString("sPhone",sPhone).putString("sEmail",sEmail).putString("sLandmark",sLandmark).putString("sPincode",sPincode).putString("sUpi",sUpi).putString("sGst",sGst).putString("sBank",sBank).putString("sIfsc",sIfsc).putString("sJuris",sJuris).putString("defTax",defTax).apply(); Toast.makeText(ctx,"Saved",Toast.LENGTH_SHORT).show()},modifier=Modifier.fillMaxWidth()){Text("SAVE")}; 
+OutlinedTextField(sName,{sName=it},label={Text("Firm Name")},modifier=Modifier.fillMaxWidth(), keyboardOptions=KeyboardOptions(imeAction=ImeAction.Next), keyboardActions=KeyboardActions(onNext={ focusManager.moveFocus(FocusDirection.Down) })); OutlinedTextField(sState,{sState=it},label={Text("My State Code (GST, e.g. 21)")},keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Number, imeAction=ImeAction.Next),modifier=Modifier.fillMaxWidth(), keyboardActions=KeyboardActions(onNext={ focusManager.moveFocus(FocusDirection.Down) })); OutlinedTextField(sPrefix,{sPrefix=it},label={Text("Invoice Prefix")},modifier=Modifier.fillMaxWidth(), keyboardOptions=KeyboardOptions(imeAction=ImeAction.Next), keyboardActions=KeyboardActions(onNext={ focusManager.moveFocus(FocusDirection.Down) })); OutlinedTextField(sAddr1,{sAddr1=it},label={Text("Address Line 1")},modifier=Modifier.fillMaxWidth(), keyboardOptions=KeyboardOptions(imeAction=ImeAction.Next), keyboardActions=KeyboardActions(onNext={ focusManager.moveFocus(FocusDirection.Down) })); OutlinedTextField(sAddr2,{sAddr2=it},label={Text("Address Line 2")},modifier=Modifier.fillMaxWidth(), keyboardOptions=KeyboardOptions(imeAction=ImeAction.Next), keyboardActions=KeyboardActions(onNext={ focusManager.moveFocus(FocusDirection.Down) })); OutlinedTextField(sPhone,{sPhone=it},label={Text("Phone")},keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Phone, imeAction=ImeAction.Next),modifier=Modifier.fillMaxWidth(), keyboardActions=KeyboardActions(onNext={ focusManager.moveFocus(FocusDirection.Down) })); OutlinedTextField(sEmail,{sEmail=it},label={Text("Email")},keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Email, imeAction=ImeAction.Next),modifier=Modifier.fillMaxWidth(), keyboardActions=KeyboardActions(onNext={ focusManager.moveFocus(FocusDirection.Down) })); OutlinedTextField(sLandmark,{sLandmark=it},label={Text("Landmark")},modifier=Modifier.fillMaxWidth(), keyboardOptions=KeyboardOptions(imeAction=ImeAction.Next), keyboardActions=KeyboardActions(onNext={ focusManager.moveFocus(FocusDirection.Down) })); OutlinedTextField(sPincode,{sPincode=it},label={Text("Pincode")},keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Number, imeAction=ImeAction.Next),modifier=Modifier.fillMaxWidth(), keyboardActions=KeyboardActions(onNext={ focusManager.moveFocus(FocusDirection.Down) })); OutlinedTextField(sUpi,{sUpi=it},label={Text("UPI ID (for the payment QR)")},modifier=Modifier.fillMaxWidth(), keyboardOptions=KeyboardOptions(imeAction=ImeAction.Next), keyboardActions=KeyboardActions(onNext={ focusManager.moveFocus(FocusDirection.Down) })); OutlinedTextField(sGst,{sGst=it},label={Text("GSTIN")},modifier=Modifier.fillMaxWidth(), keyboardOptions=KeyboardOptions(imeAction=ImeAction.Next), keyboardActions=KeyboardActions(onNext={ focusManager.moveFocus(FocusDirection.Down) })); OutlinedTextField(sBank,{sBank=it},label={Text("Bank Name & Acc")},modifier=Modifier.fillMaxWidth(), keyboardOptions=KeyboardOptions(imeAction=ImeAction.Next), keyboardActions=KeyboardActions(onNext={ focusManager.moveFocus(FocusDirection.Down) })); OutlinedTextField(sIfsc,{sIfsc=it},label={Text("IFSC")},modifier=Modifier.fillMaxWidth(), keyboardOptions=KeyboardOptions(imeAction=ImeAction.Next), keyboardActions=KeyboardActions(onNext={ focusManager.moveFocus(FocusDirection.Down) })); OutlinedTextField(sJuris,{sJuris=it},label={Text("Jurisdiction")},modifier=Modifier.fillMaxWidth(), keyboardOptions=KeyboardOptions(imeAction=ImeAction.Next), keyboardActions=KeyboardActions(onNext={ focusManager.moveFocus(FocusDirection.Down) })); OutlinedTextField(defTax,{defTax=it},label={Text("Default Tax %")},keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Number, imeAction=ImeAction.Next),modifier=Modifier.fillMaxWidth(), keyboardActions=KeyboardActions(onNext={ focusManager.moveFocus(FocusDirection.Down) })); Text("cc khata "+APP_VERSION, fontSize=12.sp, color=Color.Gray, modifier=Modifier.padding(top=8.dp)); val dbBills by produceState(initialValue = -1, ctx) { value = withContext(Dispatchers.IO) { countRows(ctx, "bills") } }; val dbStock by produceState(initialValue = -1, ctx) { value = withContext(Dispatchers.IO) { countRows(ctx, "stock") } }; Text("Database: " + (if(dbBills < 0) "reading..." else "$dbBills bills, $dbStock stock lines"), fontSize=12.sp, color=Color.Gray); Button(onClick={prefs.edit().putString("sName",sName).putString("sState",sState).putString("sPrefix",sPrefix).putString("sAddr1",sAddr1).putString("sAddr2",sAddr2).putString("sPhone",sPhone).putString("sEmail",sEmail).putString("sLandmark",sLandmark).putString("sPincode",sPincode).putString("sUpi",sUpi).putString("sGst",sGst).putString("sBank",sBank).putString("sIfsc",sIfsc).putString("sJuris",sJuris).putString("defTax",defTax).apply(); Toast.makeText(ctx,"Saved",Toast.LENGTH_SHORT).show()},modifier=Modifier.fillMaxWidth()){Text("SAVE")}; 
 }
 if(settingsTab == "team") {
 Card(Modifier.padding(vertical=5.dp)){Column(Modifier.padding(10.dp)){
@@ -7954,7 +7954,7 @@ if(settingsTab == "backup") {
                 }}
             } else {
 Card(Modifier.padding(vertical=10.dp)){Column(Modifier.padding(10.dp)){ Text("Backup & Restore", fontWeight=FontWeight.Bold); Text("One file with your data, a readable XLSX copy and any stored PDFs. Add a password to encrypt it - there is no recovery if you forget it. The app PIN is never included.", fontSize=12.sp); OutlinedTextField(backupPw, {backupPw=it}, label={Text("Password (optional)")}, modifier=Modifier.fillMaxWidth(), keyboardOptions=KeyboardOptions(imeAction=ImeAction.Next), keyboardActions=KeyboardActions(onNext={ focusManager.moveFocus(FocusDirection.Down) })); Spacer(Modifier.height(8.dp)); Button(onClick={
-                val name = "penkhata-backup-" + SimpleDateFormat("yyyyMMdd-HHmm", Locale.ENGLISH).format(Date())
+                val name = "cc-khata-backup-" + SimpleDateFormat("yyyyMMdd-HHmm", Locale.ENGLISH).format(Date())
                 pickerInFlight = true
                 if(backupPw.isBlank())
                     launchPicker(ctx, createDocIntent("application/zip", "$name.zip"), MainActivity.RC_BACKUP) { uri -> writeBackup(uri, false) }
@@ -8563,8 +8563,8 @@ fun backupTextFrom(bytes: ByteArray): String {
 }
 
 fun mergeJson(ctx: Context, text: String): MergeReport {
-    val root = try { JSONObject(text) } catch(e: Exception) { return MergeReport(error = "That file is not a PenKhata backup") }
-    if(root.optString("type") != "penkhata-backup") return MergeReport(error = "That file is not a PenKhata backup")
+    val root = try { JSONObject(text) } catch(e: Exception) { return MergeReport(error = "That file is not a cc khata backup") }
+    if(root.optString("type") != "penkhata-backup") return MergeReport(error = "That file is not a cc khata backup")
     var customers = 0; var stock = 0; var bills = 0; var skipped = 0
     try {
         val w = db(ctx).writableDatabase
@@ -10400,7 +10400,7 @@ fun searchBills(ctx: Context, query: String): List<BillHit> {
 }
 // UPI payment link the customer scans; renders to a bitmap for the PDF canvas.
 fun upiLink(vpa: String, name: String, amount: Double, note: String): String {
-    val pn = name.ifBlank { "PenKhata" }
+    val pn = name.ifBlank { "cc khata" }
     return "upi://pay?pa=" + android.net.Uri.encode(vpa) + "&pn=" + android.net.Uri.encode(pn) +
            "&am=" + String.format(Locale.ENGLISH, "%.2f", amount) + "&cu=INR&tn=" + android.net.Uri.encode(note)
 }
@@ -11411,8 +11411,8 @@ fun restoreJson(ctx: Context, text: String): String {
     // the parse alone is seconds on a 7 MB file, so the bar starts before it
     restoreProgress.value = RestoreProgress("Reading the file", 0, 1, true)
     val root = try { JSONObject(text) } catch(e: Exception) {
-        restoreEnd(); return "That file is not a PenKhata backup" }
-    if(root.optString("type") != "penkhata-backup") { restoreEnd(); return "That file is not a PenKhata backup" }
+        restoreEnd(); return "That file is not a cc khata backup" }
+    if(root.optString("type") != "penkhata-backup") { restoreEnd(); return "That file is not a cc khata backup" }
     restoreProblems.clear()
     // the file says how many rows it holds, so the bar can be a real fraction rather than a guess
     var rowTotal = 0

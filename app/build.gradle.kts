@@ -12,10 +12,10 @@ android {
         applicationId = "com.swamendu.cckhata"
         minSdk = 26
         targetSdk = 34
-        versionCode = 3
-        versionName = "1.0.0-PP0.2.1"
+        versionCode = 4
+        versionName = "1.0.0-PP0.2.2"
     }
-    buildFeatures { compose = true }
+    buildFeatures { compose = true; buildConfig = true }
     compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }
     // Your own release keystore, supplied by the workflow from repository secrets.
     // Without it the release build is signed with the debug key so it still installs.
