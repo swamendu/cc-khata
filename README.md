@@ -42,7 +42,8 @@ PenKhata's memory phase and "PP-0.2" always means a port step.
 | PP-3 HSN rates | PP-3.1 | Import an HSN rate list from CSV or XLSX, preview before writing | done — `1.0.0-PP3.1` |
 | | PP-3.2 | The same from a PDF (digital PDFs only) | done — `1.0.0-PP3.2` |
 | PP-4 Screenshots | PP-4.1–4.2 | Roborazzi renders screens on the JVM; four screens captured with a seeded shop | done — `1.0.0-PP4.1` |
-| | PP-4.3 | Duplicate place-of-supply line removed, one shared colour scheme, a filled-buyer screenshot | **current** |
+| | PP-4.3 | Duplicate place-of-supply line removed, one shared colour scheme, a filled-buyer screenshot | done — `1.0.0-PP4.3` |
+| | PP-4.4 | The default tax rate is never silent: an HSN with no rate on record says so, on the line and on the bill | **current** |
 | PP-1 Platform | PP-1.1 | Edge-to-edge insets on every screen | pending |
 | | PP-1.2 | Predictive back | pending |
 | | PP-1.3 | Large-screen resizability (tablets, foldables) | pending |

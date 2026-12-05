@@ -817,6 +817,39 @@ def test_hsn_rates_from_a_pdf():
     check("a bare percentage is not a rate for a code on another line", rows.get("8517"), 5.5)
 
 
+def test_the_default_rate_is_never_silent():
+    """Mirrors hsnRateOn/rateOn: the directory decides, the default is only the last resort.
+
+    The shop's default is 18%, which is right for phones and appliances but wrong for a 5% part.
+    So the app must be able to tell "the directory says 18%" from "nothing on record, used the
+    default" - and say the second one out loud.
+    """
+    import os
+    root = os.path.dirname(os.path.abspath(__file__))
+    src = open(os.path.join(root, "app", "src", "main", "java", "com", "swamendu",
+                            "cckhata", "MainActivity.kt"), encoding="utf-8").read()
+
+    def rate_on(directory, hsn, fallback):
+        return directory.get(hsn.strip(), fallback)
+
+    def on_record(directory, hsn):
+        return directory.get(hsn.strip())
+
+    directory = {"8517": 18.0, "8418": 18.0, "9987": 5.0}
+    check("a phone takes the directory's rate", rate_on(directory, "8517", 18.0), 18.0)
+    check("a five per cent part is not forced to eighteen", rate_on(directory, "9987", 18.0), 5.0)
+    check("an unknown HSN falls back to the default", rate_on(directory, "7007", 18.0), 18.0)
+    ok("and the fallback is detectable", on_record(directory, "7007") is None)
+    ok("while a known HSN is not reported as missing", on_record(directory, "8517") is not None)
+
+    ok("the lookup is split so the screen can tell the difference",
+       "fun hsnRateOn(" in src and "hsnRateOn(ctx, hsn, ms) ?: fallback" in src)
+    ok("an HSN with no rate says so while it is being typed",
+       "No rate on record for HSN" in src)
+    ok("and the bill counts the lines that fell back",
+       "with no rate on record, so they use the default" in src)
+
+
 def test_reset_rebuilds_the_bill_form():
     """A hand-written reset list drifts: nameLocked was never on it, so RESET left the buyer
     locked to a customer whose details it had just erased. This guards the shape of the fix,
@@ -1493,6 +1526,7 @@ def main():
                test_reset_rebuilds_the_bill_form,
                test_hsn_rate_import,
                test_hsn_rates_from_a_pdf,
+               test_the_default_rate_is_never_silent,
                test_table_13_adds_up,
                test_cash_limit_section_186,
                test_the_two_mandatory_gates,

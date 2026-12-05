@@ -4834,6 +4834,12 @@ fun BillForm(isQuote: Boolean, onNewBill: () -> Unit) {
     var iRate by rememberSaveable { mutableStateOf("") }; var iUnit by rememberSaveable { mutableStateOf("pcs") }
     var iTax by rememberSaveable { mutableStateOf(prefs.getString("defTax", "18") ?: "18") }
     var iDisc by rememberSaveable { mutableStateOf("0") }
+    // does the HSN being typed have a rate on record, or will this line fall back to the default?
+    val iHsnRateMissing by produceState(initialValue = false, iHsn) {
+        value = withContext(Dispatchers.IO) {
+            iHsn.trim().isNotBlank() && hsnRateOn(ctx, iHsn, System.currentTimeMillis()) == null
+        }
+    }
     var items by rememberSaveable(stateSaver = InvItemListSaver) { mutableStateOf(listOf<InvItem>()) }
     var billDisc by rememberSaveable { mutableStateOf("") }; var exchange by rememberSaveable { mutableStateOf("") }
     // a phone taken in trade needs a purchase document, or the margin claim does not hold up
@@ -5268,8 +5274,11 @@ fun BillForm(isQuote: Boolean, onNewBill: () -> Unit) {
                 Text("Serial: " + iSerial, fontSize = 12.sp, color = Color(0xFF2E7D32), modifier = Modifier.weight(1f), maxLines = 2)
                 TextButton(onClick = { iSerial = "" }) { Text("CLEAR", fontSize = 11.sp) }
             }
-            Row { OutlinedTextField(iHsn, {iHsn=it}, label={Text("HSN")}, modifier=Modifier.weight(1f), keyboardOptions=KeyboardOptions(imeAction=ImeAction.Next), keyboardActions=KeyboardActions(onNext={ focusManager.moveFocus(FocusDirection.Down) })); Spacer(Modifier.width(5.dp)); OutlinedTextField(iUnit, {iUnit=it}, label={Text("Unit")}, modifier=Modifier.weight(1f), keyboardOptions=KeyboardOptions(imeAction=ImeAction.Next), keyboardActions=KeyboardActions(onNext={ focusManager.moveFocus(FocusDirection.Down) })) }
+            Row { OutlinedTextField(iHsn, {iHsn=it}, label={Text("HSN")}, modifier=Modifier.weight(1f).testTag("itemHsn"), keyboardOptions=KeyboardOptions(imeAction=ImeAction.Next), keyboardActions=KeyboardActions(onNext={ focusManager.moveFocus(FocusDirection.Down) })); Spacer(Modifier.width(5.dp)); OutlinedTextField(iUnit, {iUnit=it}, label={Text("Unit")}, modifier=Modifier.weight(1f), keyboardOptions=KeyboardOptions(imeAction=ImeAction.Next), keyboardActions=KeyboardActions(onNext={ focusManager.moveFocus(FocusDirection.Down) })) }
             Row { OutlinedTextField(iQty, {iQty=it}, label={Text("Qty")}, keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Number, imeAction=ImeAction.Next), modifier=Modifier.weight(1f), keyboardActions=KeyboardActions(onNext={ focusManager.moveFocus(FocusDirection.Down) })); Spacer(Modifier.width(5.dp)); OutlinedTextField(iRate, {iRate=it}, label={Text("Rate (Inc. Tax)")}, keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Number, imeAction=ImeAction.Next), modifier=Modifier.weight(1f), keyboardActions=KeyboardActions(onNext={ focusManager.moveFocus(FocusDirection.Down) })) }
+            if (iHsnRateMissing) Text(
+                "\u26a0 No rate on record for HSN " + iHsn.trim() + " - this line will use " + iTax + "%, the default.",
+                fontSize = 10.sp, color = Color(0xFFB26A00))
             Row(Modifier.padding(top=5.dp)) { OutlinedTextField(iTax, {iTax=it}, label={Text("GST %")}, keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Number, imeAction=ImeAction.Next), modifier=Modifier.weight(1f), keyboardActions=KeyboardActions(onNext={ focusManager.moveFocus(FocusDirection.Down) })); Spacer(Modifier.width(5.dp)); OutlinedTextField(iDisc, {iDisc=it}, label={Text("Disc %")}, keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Number, imeAction=ImeAction.Next), modifier=Modifier.weight(1f), keyboardActions=KeyboardActions(onNext={ focusManager.moveFocus(FocusDirection.Down) })) }
             Button(onClick={
                 if(iDesc.isNotEmpty()) {
@@ -5397,6 +5406,15 @@ fun BillForm(isQuote: Boolean, onNewBill: () -> Unit) {
         }}
         Card(Modifier.padding(vertical=5.dp)) { Column(Modifier.padding(10.dp)) {
             Text("Summary", fontWeight=FontWeight.Bold)
+            val missingRateLines by produceState(initialValue = 0, items) {
+                value = withContext(Dispatchers.IO) {
+                    items.count { it.hsn.trim().isNotBlank() && hsnRateOn(ctx, it.hsn, System.currentTimeMillis()) == null }
+                }
+            }
+            if (missingRateLines > 0) Text(
+                "\u26a0 " + missingRateLines + " line(s) carry an HSN with no rate on record, so they use the default. " +
+                "Import the rate list to settle it.",
+                fontSize = 10.sp, color = Color(0xFFB26A00))
             Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween) { Text("Gross Value"); Text("\u20b9${fmt(calc.gross)}") }
             val shownDiscount = calc.itemDiscount + calc.billDiscount
             if(shownDiscount>0.004) Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween) { Text("Less Discount"); Text("-\u20b9${fmt(shownDiscount)}") }
@@ -9835,17 +9853,23 @@ fun loadStraddle(ctx: Context, fromMs: Long, toMs: Long): List<StraddleRow> {
 
 // The GST rate in force for an HSN on a given day. Where no history exists for that code the
 // product's own stored rate is used, because old products may carry no HSN at all.
-fun rateOn(ctx: Context, hsn: String, ms: Long, fallback: Double): Double {
+// The rate on record for an HSN, or null when there is none. Split out from rateOn so the
+// screen can tell the difference between "the directory says 18%" and "nothing on record, so
+// the default was used" - which is the difference between a correct bill and a wrong one.
+fun hsnRateOn(ctx: Context, hsn: String, ms: Long): Double? {
     val h = hsn.trim()
-    if(h.isBlank()) return fallback
+    if(h.isBlank()) return null
     return try {
         db(ctx).readableDatabase.rawQuery(
             "SELECT rate FROM hsn_tax_rates WHERE hsn = ? AND validFrom <= ? AND (validTo = 0 OR validTo >= ?) " +
             "ORDER BY validFrom DESC LIMIT 1", arrayOf(h, ms.toString(), ms.toString())).use { c ->
-            if(c.moveToNext()) c.getDouble(0) else fallback
+            if(c.moveToNext()) c.getDouble(0) else null
         }
-    } catch(e: Exception) { noteLoadError("rate history", e); fallback }
+    } catch(e: Exception) { noteLoadError("rate history", e); null }
 }
+
+fun rateOn(ctx: Context, hsn: String, ms: Long, fallback: Double): Double =
+    hsnRateOn(ctx, hsn, ms) ?: fallback
 
 // One action instead of three hundred edits. Running it twice for the same date does not open a
 // second row: the row in force closes and a new one opens, exactly as a price import does.

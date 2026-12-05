@@ -48,7 +48,8 @@ class ScreenshotTest {
             putBoolean("multiOutlet", false)
         }.commit()
         ensureBranch(ctx)
-        // one handset and one accessory, so the stock screens have something to show
+        // one handset and one accessory, so the stock screens have something to show.
+        // Deliberately NO HSN rates: that is what the fallback warning is for.
         saveStock(ctx, listOf(
             StockEntry(1L, "REDMI NOTE 15", "350600000000310\n350600000000311", "8517",
                 12000.0, 15999.0, 2, "DISTRIBUTOR", "05-Dec-2026", "REDMI", "mobile", "8/256"),
@@ -84,6 +85,22 @@ class ScreenshotTest {
         Thread.sleep(500)
         compose.waitForIdle()
         compose.onRoot().captureRoboImage("build/screenshots/1b-bill-form-with-buyer.png")
+    }
+
+    // The fallback made visible: an HSN with no rate on record must say so, instead of
+    // quietly using the default 18%.
+    @Test
+    @Config(qualifiers = "w411dp-h1600dp-xxhdpi")
+    fun hsnWithNoRateSaysSo() {
+        compose.setContent {
+            MaterialTheme(colorScheme = AppColorScheme) { BillForm(isQuote = false, onNewBill = { }) }
+        }
+        compose.waitForIdle()
+        compose.onNodeWithTag("itemHsn").performTextInput("7007")
+        compose.waitForIdle()
+        Thread.sleep(500)
+        compose.waitForIdle()
+        compose.onRoot().captureRoboImage("build/screenshots/1c-hsn-with-no-rate.png")
     }
 
     @Test
