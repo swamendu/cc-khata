@@ -850,6 +850,33 @@ def test_the_default_rate_is_never_silent():
        "with no rate on record, so they use the default" in src)
 
 
+def test_how_long_ago():
+    """Mirrors agoLabel. A date without a year cannot tell last week from three years ago."""
+    def ago(ms, now):
+        if ms <= 0:
+            return ""
+        days = max(0, (now - ms) // 86400000)
+        if days == 0: return "today"
+        if days == 1: return "yesterday"
+        if days < 30: return str(days) + " days ago"
+        if days < 60: return "a month ago"
+        if days < 365: return str(days // 30) + " months ago"
+        if days < 730: return "over a year ago"
+        return str(days // 365) + " years ago"
+
+    D = 86400000
+    now = 5000 * D  # far enough from zero that "three years ago" is still a real date
+    check("never bought", ago(0, now), "")
+    check("bought today", ago(now, now), "today")
+    check("bought yesterday", ago(now - D, now), "yesterday")
+    check("a week ago", ago(now - 7 * D, now), "7 days ago")
+    check("five weeks is a month", ago(now - 35 * D, now), "a month ago")
+    check("eight months", ago(now - 240 * D, now), "8 months ago")
+    check("over a year", ago(now - 400 * D, now), "over a year ago")
+    check("three years", ago(now - 1095 * D, now), "3 years ago")
+    check("a future date is not negative", ago(now + 5 * D, now), "today")
+
+
 def test_reset_rebuilds_the_bill_form():
     """A hand-written reset list drifts: nameLocked was never on it, so RESET left the buyer
     locked to a customer whose details it had just erased. This guards the shape of the fix,
@@ -1527,6 +1554,7 @@ def main():
                test_hsn_rate_import,
                test_hsn_rates_from_a_pdf,
                test_the_default_rate_is_never_silent,
+               test_how_long_ago,
                test_table_13_adds_up,
                test_cash_limit_section_186,
                test_the_two_mandatory_gates,

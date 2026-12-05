@@ -4,6 +4,8 @@ import android.content.Context
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performTextInput
 import com.github.takahirom.roborazzi.captureRoboImage
@@ -56,6 +58,16 @@ class ScreenshotTest {
             StockEntry(2L, "SCREEN GUARD", "", "7007", 30.0, 199.0, 5,
                 "DISTRIBUTOR", "05-Dec-2026", "LOCAL", "accessories", "")
         ))
+        // three customers who last bought at very different times, so a segment filter has
+        // something to actually separate
+        val day = 86400000L
+        val now = System.currentTimeMillis()
+        upsertCustomer(ctx, BuyerInfo("SANDHYARANI SAMAL", "KUMARPADA", "NUABAZAR", "NEAR NUA BAZAR",
+            "753004", "9776124931", "", "21"), now - 5 * day)
+        upsertCustomer(ctx, BuyerInfo("AMIT JENA", "BAJRAKABATI", "", "NEAR HIGH SCHOOL",
+            "753002", "9703967419", "", "21"), now - 120 * day)
+        upsertCustomer(ctx, BuyerInfo("ARJUN KAR", "CHOUDHURY BAZAR", "", "",
+            "753001", "9907439414", "", "21"), now - 500 * day)
     }
 
     // The whole form, not just the top of it: a taller viewport is the only way to see the
@@ -101,6 +113,36 @@ class ScreenshotTest {
         Thread.sleep(500)
         compose.waitForIdle()
         compose.onRoot().captureRoboImage("build/screenshots/1c-hsn-with-no-rate.png")
+    }
+
+    // Does the segment filter actually filter? The menu used to list Top twice and never offer
+    // Due, so this asks the question with a screenshot instead of reading the code.
+    @Test
+    fun customersAll() {
+        compose.setContent {
+            MaterialTheme(colorScheme = AppColorScheme) { CrmScreen() }
+        }
+        compose.waitForIdle()
+        Thread.sleep(400)
+        compose.waitForIdle()
+        compose.onRoot().captureRoboImage("build/screenshots/5-customers-all.png")
+    }
+
+    @Test
+    fun customersFilteredToDormant() {
+        compose.setContent {
+            MaterialTheme(colorScheme = AppColorScheme) { CrmScreen() }
+        }
+        compose.waitForIdle()
+        Thread.sleep(400)
+        compose.waitForIdle()
+        compose.onNodeWithTag("crmSegment").performClick()
+        compose.waitForIdle()
+        compose.onNodeWithText("Dormant", substring = true).performClick()
+        compose.waitForIdle()
+        Thread.sleep(400)
+        compose.waitForIdle()
+        compose.onRoot().captureRoboImage("build/screenshots/6-customers-dormant.png")
     }
 
     @Test

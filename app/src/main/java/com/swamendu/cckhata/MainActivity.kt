@@ -4364,7 +4364,9 @@ fun CrmScreen() {
     var seg by rememberSaveable { mutableStateOf("all") }
     var summary by rememberSaveable { mutableStateOf(prefBool(prefs, "crmSummary", false)) }
     var crmMatrix by rememberSaveable { mutableStateOf(false) }
-    var showSegments by remember { mutableStateOf(false) }
+    var segMenu by remember { mutableStateOf(false) }
+    var sortMenu by remember { mutableStateOf(false) }
+    var sort by rememberSaveable { mutableStateOf("default") }
     var openPhone by remember { mutableStateOf<String?>(null) }
     var showAdd by remember { mutableStateOf(false) }
     var addName by remember { mutableStateOf("") }
@@ -4399,9 +4401,31 @@ fun CrmScreen() {
         "lost" -> rows.filter { it.lastMs > 0 && now - it.lastMs > 365L * 86400000L }.sortedBy { it.lastMs }
         else -> rows.sortedBy { it.name.lowercase() }
     }
-    val shown = segmentRows.filter { r ->
+    val filtered = segmentRows.filter { r ->
         q.isBlank() || (r.name + " " + r.phone + " " + r.gst).lowercase().contains(q.trim().lowercase())
     }
+    val shown = when(sort) {
+        "spend" -> filtered.sortedByDescending { it.spend }
+        "last" -> filtered.sortedByDescending { it.lastMs }
+        "bills" -> filtered.sortedByDescending { it.bills }
+        "name" -> filtered.sortedBy { it.name.lowercase() }
+        else -> filtered
+    }
+    val segmentDefs = listOf(
+        Triple("due", "Due", dueCount.toString() + " - money still owed"),
+        Triple("top", "Top", "spend this financial year"),
+        Triple("repeat", "Repeat", repeatCount.toString() + " - more than one bill"),
+        Triple("new", "New", newCount.toString() + " - first purchase this month"),
+        Triple("dormant", "Dormant", dormantCount.toString() + " - nothing in 90 days"),
+        Triple("lost", "Lost", "nothing in a year"),
+        Triple("finance", "Finance", "bought on EMI"),
+        Triple("gst", "GSTIN", "the B2B list for returns"),
+        Triple("all", "All", rows.size.toString() + " - everyone")
+    )
+    val sortDefs = listOf("default" to "Segment order", "spend" to "Spend, high first",
+                          "last" to "Last bill, recent first", "bills" to "Bills, most first",
+                          "name" to "Name, A to Z")
+    val sortLabel = sortDefs.firstOrNull { it.first == sort }?.second ?: "Segment order"
 
     if(showAdd) AlertDialog(
         onDismissRequest = { showAdd = false },
@@ -4483,58 +4507,66 @@ fun CrmScreen() {
         OutlinedTextField(q, { q = it }, label = { Text("Search name, phone or GSTIN") },
             modifier = Modifier.fillMaxWidth().padding(top = 8.dp), singleLine = true)
 
-        // three that cover most of the day, and a sheet for the rest with what each one means
-        if(showSegments) AlertDialog(
-            onDismissRequest = { showSegments = false },
-            title = { Text("Show customers") },
-            text = { Column(Modifier.verticalScroll(rememberScrollState())) {
-                listOf(
-                    Triple("top", "Top", "spend this financial year"),
-                    Triple("top", "Top", "spend this financial year"),
-                    Triple("repeat", "Repeat", repeatCount.toString() + " - more than one bill"),
-                    Triple("new", "New", newCount.toString() + " - first purchase this month"),
-                    Triple("dormant", "Dormant", dormantCount.toString() + " - nothing in 90 days"),
-                    Triple("finance", "Finance", "bought on EMI"),
-                    Triple("gst", "GSTIN", "the B2B list for returns"),
-                    Triple("lost", "Lost", "nothing in a year"),
-                    Triple("all", "All", rows.size.toString() + " - everyone, A to Z")
-                ).forEach { (id, label, desc) ->
-                    val on = seg == id
-                    Row(Modifier.fillMaxWidth().clickable { seg = id; showSegments = false }
-                        .background(if(on) Color(0xFFE8EDE8) else Color.Transparent).padding(vertical = 8.dp, horizontal = 6.dp),
-                        verticalAlignment = Alignment.CenterVertically) {
-                        Text(if(on) "\u25cf" else "\u25cb", fontSize = 14.sp, color = Color(0xFF2E7D32), modifier = Modifier.padding(end = 8.dp))
-                        Column(Modifier.weight(1f)) {
-                            Text(label, fontSize = 13.sp, fontWeight = FontWeight.Bold)
-                            Text(desc, fontSize = 10.sp, color = Color.Gray)
-                        }
-                    }
-                }
-            } },
-            confirmButton = { TextButton(onClick = { showSegments = false }) { Text("CLOSE") } })
-
+        // One dropdown for who, one for the order. Nine segments never fitted across a phone,
+        // and a menu that scrolls stays readable however many there are. The sheet this replaces
+        // listed Top twice and never offered Due at all - the money-owed list, in a khata.
         Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-            listOf("top" to "Top", "all" to "All").forEach { (id, label) ->
-                val on = seg == id
-                OutlinedButton(onClick = { seg = id }, modifier = Modifier.padding(end = 6.dp),
-                    contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 10.dp, vertical = 2.dp),
-                    colors = ButtonDefaults.outlinedButtonColors(containerColor = if(on) Color(0xFF2E7D32) else Color.Transparent)) {
-                    Text(label, fontSize = 11.sp, maxLines = 1, color = if(on) Color.White else Color.Black)
-                }
-            }
-            Spacer(Modifier.weight(1f))
-            // the current one is named, so a sheet selection never leaves you guessing
             val segLabel = when(seg) {
                 "due" -> "Due"; "top" -> "Top"; "repeat" -> "Repeat"; "new" -> "New"
                 "dormant" -> "Dormant"; "finance" -> "Finance"; "gst" -> "GSTIN"; "lost" -> "Lost"; else -> "All"
             }
-            if(seg != "due" && seg != "top" && seg != "all") Text(segLabel, fontSize = 11.sp, fontWeight = FontWeight.Bold, color = Color(0xFF2E7D32))
+            Box {
+                OutlinedButton(onClick = { segMenu = true },
+                    modifier = Modifier.testTag("crmSegment"),
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 2.dp)) {
+                    Text(segLabel + "  \u25be", fontSize = 11.sp, maxLines = 1)
+                }
+                DropdownMenu(expanded = segMenu, onDismissRequest = { segMenu = false },
+                    modifier = Modifier.heightIn(max = 420.dp).widthIn(min = 250.dp)) {
+                    segmentDefs.forEach { (id, label, desc) ->
+                        DropdownMenuItem(
+                            text = { Column {
+                                Text(label, fontSize = 13.sp, fontWeight = if(seg == id) FontWeight.Bold else FontWeight.Normal)
+                                Text(desc, fontSize = 10.sp, color = Color.Gray)
+                            } },
+                            leadingIcon = { Text(if(seg == id) "\u25cf" else "\u25cb", fontSize = 12.sp, color = Color(0xFF2E7D32)) },
+                            onClick = { seg = id; segMenu = false })
+                    }
+                }
+            }
+            Spacer(Modifier.width(6.dp))
+            Box {
+                OutlinedButton(onClick = { sortMenu = true },
+                    modifier = Modifier.testTag("crmSort"),
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 2.dp)) {
+                    Text(sortLabel + "  \u25be", fontSize = 11.sp, maxLines = 1)
+                }
+                DropdownMenu(expanded = sortMenu, onDismissRequest = { sortMenu = false },
+                    modifier = Modifier.widthIn(min = 220.dp)) {
+                    sortDefs.forEach { (id, label) ->
+                        DropdownMenuItem(
+                            text = { Text(label, fontSize = 13.sp, fontWeight = if(sort == id) FontWeight.Bold else FontWeight.Normal) },
+                            leadingIcon = { Text(if(sort == id) "\u25cf" else "\u25cb", fontSize = 12.sp, color = Color(0xFF2E7D32)) },
+                            onClick = { sort = id; sortMenu = false })
+                    }
+                }
+            }
+            Spacer(Modifier.weight(1f))
             TextButton(onClick = { crmMatrix = !crmMatrix },
                 contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)) {
                 Text(if(crmMatrix) "LIST" else "MATRIX", fontSize = 11.sp,
                     color = if(crmMatrix) Color(0xFF2E7D32) else Color(0xFF1A1A1A))
             }
-            TextButton(onClick = { showSegments = true }) { Text("MORE \u25be", fontSize = 11.sp) }
+        }
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text("Showing " + shown.size + " of " + rows.size, fontSize = 10.sp, color = Color.Gray)
+            if(seg != "all" || q.isNotBlank() || sort != "default") {
+                Spacer(Modifier.weight(1f))
+                TextButton(onClick = { seg = "all"; q = ""; sort = "default" },
+                    contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp)) {
+                    Text("CLEAR", fontSize = 10.sp, color = Color(0xFF2E7D32), fontWeight = FontWeight.Bold)
+                }
+            }
         }
 
         } }
@@ -4552,7 +4584,7 @@ fun CrmScreen() {
         } else if(shown.isEmpty()) {
             item { Text(if(q.isNotBlank()) "Nothing matches \"" + q.trim() + "\"" else "Nobody in this segment.", fontSize = 13.sp,
                 color = Color.Gray, modifier = Modifier.padding(top = 12.dp)) }
-        } else if(seg == "all" && q.isBlank()) {
+        } else if(seg == "all" && q.isBlank() && sort == "default") {
             // A to Z, with the biggest spenders first inside each letter
             val byLetter = shown.groupBy { if(it.name.isBlank()) "#" else it.name.trim().first().uppercase() }
                 .toList().sortedBy { it.first }
@@ -4587,11 +4619,28 @@ fun CrmScreen() {
 }
 
 @Composable
+// How long ago, in the unit a shopkeeper thinks in. "02-Nov" with no year cannot tell a
+// customer who came last week from one who came three years ago - which is the whole point of
+// the dormant list.
+fun agoLabel(ms: Long, now: Long = System.currentTimeMillis()): String {
+    if (ms <= 0L) return ""
+    val days = ((now - ms) / 86400000L).coerceAtLeast(0L)
+    return when {
+        days == 0L -> "today"
+        days == 1L -> "yesterday"
+        days < 30L -> days.toString() + " days ago"
+        days < 60L -> "a month ago"
+        days < 365L -> (days / 30L).toString() + " months ago"
+        days < 730L -> "over a year ago"
+        else -> (days / 365L).toString() + " years ago"
+    }
+}
+
 fun CustomerRowView(r: CustomerRow, onClick: () -> Unit) {
     Row(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(vertical = 7.dp), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
             Text(r.name.ifBlank { "\u2014" }, fontSize = 13.sp, fontWeight = FontWeight.Bold, maxLines = 1)
-            Text(r.phone + (if(r.lastMs > 0) "  \u00b7  " + SimpleDateFormat("dd-MMM", Locale.ENGLISH).format(Date(r.lastMs)) else ""),
+            Text(r.phone + (if(r.lastMs > 0) "  \u00b7  " + agoLabel(r.lastMs) else ""),
                 fontSize = 11.sp, color = Color.Gray, maxLines = 1)
         }
         Column(horizontalAlignment = Alignment.End) {
