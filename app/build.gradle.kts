@@ -5,7 +5,9 @@ plugins {
 }
 android {
     namespace = "com.swamendu.cckhata"
-    compileSdk = 37
+    // Compose 1.13 refuses to build under anything below 37.1, so this is the
+    // Android 17 QPR2 minor SDK, not plain 37.
+    compileSdk { version = release(37) { minorApiLevel = 1 } }
     defaultConfig {
         applicationId = "com.swamendu.cckhata"
         minSdk = 26

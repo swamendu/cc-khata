@@ -41,6 +41,13 @@ jobs:
     - name: Money maths
       run: python3 money_test.py
 
+    # AGP can fetch a missing platform itself, but only if it can find sdkmanager.
+    - name: Ensure the Android 37.1 platform
+      run: |
+        SDKM=$(ls -d "$ANDROID_SDK_ROOT"/cmdline-tools/*/bin/sdkmanager 2>/dev/null | head -1)
+        if [ -n "$SDKM" ]; then yes | "$SDKM" "platforms;android-37.1" > /dev/null 2>&1 || true; fi
+        ls "$ANDROID_SDK_ROOT/platforms" | tail -5
+
     - name: Read the version
       id: ver
       run: |
