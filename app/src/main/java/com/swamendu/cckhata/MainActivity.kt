@@ -4618,7 +4618,6 @@ fun CrmScreen() {
     }
 }
 
-@Composable
 // How long ago, in the unit a shopkeeper thinks in. "02-Nov" with no year cannot tell a
 // customer who came last week from one who came three years ago - which is the whole point of
 // the dormant list.
@@ -4636,6 +4635,7 @@ fun agoLabel(ms: Long, now: Long = System.currentTimeMillis()): String {
     }
 }
 
+@Composable
 fun CustomerRowView(r: CustomerRow, onClick: () -> Unit) {
     Row(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(vertical = 7.dp), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
