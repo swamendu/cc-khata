@@ -1,6 +1,7 @@
 plugins {
-    // Kotlin and the Compose compiler come from AGP itself from 9.0 onwards.
+    // Kotlin itself comes from AGP 9; the Compose compiler is still its own plugin.
     id("com.android.application")
+    id("org.jetbrains.kotlin.plugin.compose")
 }
 android {
     namespace = "com.swamendu.cckhata"
