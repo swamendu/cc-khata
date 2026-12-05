@@ -4706,7 +4706,6 @@ fun LoginScreen(prefs: android.content.SharedPreferences, unlock: () -> Unit) {
     }
 }
 
-@Composable
 // RESET, and a bill just saved, both rebuild this form from nothing. Clearing the fields by
 // hand is how the customer lock outlived a RESET: nameLocked was never on the list, and neither
 // was any field added after it. A new key re-creates every value, including the ones nobody
