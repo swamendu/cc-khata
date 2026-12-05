@@ -4656,6 +4656,11 @@ fun InvoiceScreen(isQuote: Boolean) {
     var custQuery by rememberSaveable { mutableStateOf("") }
     var custResults by remember { mutableStateOf(listOf<BuyerInfo>()) }
     var bGst by rememberSaveable { mutableStateOf("") }; var bState by rememberSaveable { mutableStateOf("") }
+    // the State box fills itself from the GSTIN, then the pincode. It never overwrites what the
+    // counter typed, and it remembers where the answer came from so the screen can say so.
+    var autoState by rememberSaveable { mutableStateOf("") }
+    var stateSource by rememberSaveable { mutableStateOf("") }
+    var stateWarning by rememberSaveable { mutableStateOf("") }
     var iDesc by rememberSaveable { mutableStateOf("") }; var iSerial by rememberSaveable { mutableStateOf("") }
     var iPrices by remember { mutableStateOf(emptyList<Pair<String, Double>>()) }
     var iHsn by rememberSaveable { mutableStateOf("") }; var iQty by rememberSaveable { mutableStateOf("1") }
@@ -4743,6 +4748,25 @@ fun InvoiceScreen(isQuote: Boolean) {
 
     // Rule 46: the place of supply decides the tax. It follows the delivery address, so a buyer
     // registered in Odisha who takes delivery in Bengal is inter-state.
+    LaunchedEffect(bPincode, bGst) {
+        val userTyped = bState.isNotBlank() && bState != autoState
+        val r = withContext(Dispatchers.IO) {
+            resolvePlaceOfSupply(ctx, bPincode, bGst, if (userTyped) bState else "", sellerState)
+        }
+        stateSource = r.source
+        if (r.code.isNotBlank() && !userTyped && bState != r.code) { bState = r.code; autoState = r.code }
+        // the district fills an empty Address Line 2 and nothing else
+        if (r.district.isNotBlank() && !nameLocked && bAddr2.isBlank()) bAddr2 = r.district
+        // the GSTIN and the pincode disagreeing is nearly always a wrong pincode or a copied GSTIN
+        val fromGstin = stateFromGstin(bGst)
+        val fromPin = withContext(Dispatchers.IO) {
+            if (bPincode.trim().length == 6) PincodeDir.exact(ctx, bPincode) else null
+        }
+        stateWarning = if (fromGstin != null && fromPin != null && fromPin.state.isNotBlank() && fromPin.state != fromGstin)
+            "The GSTIN is " + fromGstin + " " + stateName(fromGstin) + ", the pincode " + bPincode.trim() +
+            " is " + fromPin.state + " " + stateName(fromPin.state) + ". Check which is wrong."
+        else ""
+    }
     val posState = placeOfSupplyOf(bState, sellerState)
     // Section 186: what this customer has already paid in cash today, plus this bill
     val cashGuard by produceState(initialValue = null as CashGuard?, bPhone, cash) {
@@ -4930,6 +4954,18 @@ fun InvoiceScreen(isQuote: Boolean) {
                 }
             }, label={Text("Phone")}, keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Phone, imeAction=ImeAction.Next), modifier=Modifier.fillMaxWidth(), keyboardActions=KeyboardActions(onNext={ focusManager.moveFocus(FocusDirection.Down) }))
             Row { OutlinedTextField(bGst, {if(!nameLocked) bGst=it}, readOnly = nameLocked, label={Text("GSTIN")}, modifier=Modifier.weight(1f), keyboardOptions=KeyboardOptions(imeAction=ImeAction.Next), keyboardActions=KeyboardActions(onNext={ focusManager.moveFocus(FocusDirection.Down) })); Spacer(Modifier.width(5.dp)); OutlinedTextField(bState, {if(!nameLocked) bState=it}, readOnly = nameLocked, label={Text("State Code")}, keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Number, imeAction=ImeAction.Next), modifier=Modifier.weight(1f), keyboardActions=KeyboardActions(onNext={ focusManager.moveFocus(FocusDirection.Down) })) }
+            val posInter = posState.trim().isNotEmpty() && posState.trim() != sellerState.trim()
+            if (stateSource == "ambiguous")
+                Text("\u26a0 This pincode covers more than one State - choose the State yourself.", fontSize = 11.sp, color = Color(0xFFB26A00))
+            else if (stateSource == "assumed")
+                Text("\u26a0 State not known - this bill will be charged CGST + SGST. Enter the pincode or the GSTIN.", fontSize = 11.sp, color = Color(0xFFB26A00))
+            else if (posState.trim().isNotEmpty())
+                Text("Place of supply: " + posState.trim() + " " + stateName(posState) +
+                     (if (posInter) " \u00b7 inter-state (IGST)" else " \u00b7 intra-state (CGST + SGST)") +
+                     when (stateSource) { "gstin" -> " \u00b7 from the GSTIN"; "pincode" -> " \u00b7 from the pincode"; "prefix" -> " \u00b7 from the pincode area"; else -> "" },
+                    fontSize = 11.sp, color = if (posInter) Color(0xFF2E7D32) else Color.Gray)
+            if (stateWarning.isNotBlank())
+                Text("\u26a0 " + stateWarning, fontSize = 11.sp, color = Color(0xFFB26A00))
             // Rule 159: above two lakh the PAN is a particular the invoice cannot be short of
             OutlinedTextField(bPan, { v -> bPan = v.uppercase().filter { it.isLetterOrDigit() }.take(10) },
                 label={Text("Buyer PAN (above \u20b92 lakh)")}, modifier=Modifier.fillMaxWidth(), singleLine = true,

@@ -236,8 +236,8 @@ def test_source_agrees():
     import os, re
     print("source agreement")
     here = os.path.dirname(os.path.abspath(__file__))
-    candidates = [os.path.join(here, "app", "src", "main", "java", "com", "example", "penkhata", "MainActivity.kt"),
-                  os.path.join(here, "..", "app", "src", "main", "java", "com", "example", "penkhata", "MainActivity.kt"),
+    candidates = [os.path.join(here, "app", "src", "main", "java", "com", "swamendu", "cckhata", "MainActivity.kt"),
+                  os.path.join(here, "..", "app", "src", "main", "java", "com", "swamendu", "cckhata", "MainActivity.kt"),
                   os.path.join(here, "MainActivity.kt")]
     path = next((p for p in candidates if os.path.exists(p)), None)
     if path is None:
@@ -289,8 +289,8 @@ def test_backup_schema_agrees():
     import os, re
     print("backup columns match the schema")
     here = os.path.dirname(os.path.abspath(__file__))
-    candidates = [os.path.join(here, "app", "src", "main", "java", "com", "example", "penkhata", "MainActivity.kt"),
-                  os.path.join(here, "..", "app", "src", "main", "java", "com", "example", "penkhata", "MainActivity.kt"),
+    candidates = [os.path.join(here, "app", "src", "main", "java", "com", "swamendu", "cckhata", "MainActivity.kt"),
+                  os.path.join(here, "..", "app", "src", "main", "java", "com", "swamendu", "cckhata", "MainActivity.kt"),
                   os.path.join(here, "MainActivity.kt")]
     path = next((p for p in candidates if os.path.exists(p)), None)
     if path is None:
