@@ -7,13 +7,13 @@ jobs:
     steps:
     - uses: actions/checkout@v4
 
-    - name: Setup Java 17
+    - name: Setup Java 21
       uses: actions/setup-java@v4
-      with: { java-version: '17', distribution: 'temurin' }
+      with: { java-version: '21', distribution: 'temurin' }
 
     - name: Setup Gradle
       uses: gradle/actions/setup-gradle@v3
-      with: { gradle-version: '8.13' }
+      with: { gradle-version: '9.9.3' }
 
     # One signing key, kept between runs. Without this every build is a new app identity,
     # so installing an update needs an uninstall - which wipes the data the build was testing.
