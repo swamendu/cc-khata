@@ -5,7 +5,9 @@ name: Emulator crash check
 # Debug and release are tested separately: if debug runs and release crashes,
 # R8 is the cause; if both crash, the code is.
 
-on: [workflow_dispatch]
+on:
+  push:
+    branches: [crash-check]
 
 jobs:
   crash-check:
