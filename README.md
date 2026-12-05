@@ -1,0 +1,57 @@
+# cc-khata
+
+PenKhata v2 — the same single-shop Android till, rebuilt on the current Android toolchain
+(API 37 / Android 17) and prepared for Google Play.
+
+The billing logic, the database and the money rules are PenKhata's. What changes is the
+toolchain, the app identity and the packaging.
+
+- **Package**: `com.swamendu.cckhata`
+- **Minimum Android**: 8.0 (API 26) — unchanged from PenKhata
+- **Source**: one Kotlin file, `app/src/main/java/com/swamendu/cckhata/MainActivity.kt`
+- **Money rules**: `money_test.py`, run before every build. A wrong number never reaches an APK.
+
+## How builds are named
+
+Every APK is named for the phase and stage that produced it:
+
+```
+cc-khata-v<versionName>-release.apk      e.g. cc-khata-v1.0.0-PP0.1-release.apk
+```
+
+The `PP` prefix means **Port Phase** — the work of moving PenKhata onto the new toolchain.
+It is deliberately separate from PenKhata's own Phase 1–4 numbering, so "P2" always means
+PenKhata's memory phase and "PP-0.2" always means a port step.
+
+## Port plan
+
+| Phase | Stage | What it does | Status |
+|---|---|---|---|
+| PP-0 Foundation | PP-0.1 | Copy the source, new package, APK naming, CI green on the **old** toolchain | **current** |
+| | PP-0.2 | Toolchain lift: AGP 8.9+, Gradle 8.13+, Kotlin 2.x, Compose BOM current, compileSdk 37 | pending |
+| | PP-0.3 | targetSdk 37 and the behaviour changes it forces | pending |
+| PP-1 Platform | PP-1.1 | Edge-to-edge insets on every screen | pending |
+| | PP-1.2 | Predictive back | pending |
+| | PP-1.3 | Large-screen resizability (tablets, foldables) | pending |
+| | PP-1.4 | Permissions and storage cleanup, 16 KB page check | pending |
+| PP-2 Data | PP-2.1 | Import a real PenKhata backup into a fresh install | pending |
+| | PP-2.2 | `money_test.py` parity after the port | pending |
+| PP-3 Play | PP-3.1 | Upload keystore in secrets, signed AAB | pending |
+| | PP-3.2 | Store assets, privacy policy, Data safety form | pending |
+| | PP-3.3 | Closed testing (12 testers / 14 days) then production | pending |
+
+## Why PP-0.1 builds on the old toolchain
+
+If the first build already moved to API 37, a red build could mean the copy is broken or the
+toolchain is broken, and there would be no way to tell which. PP-0.1 proves the copy compiles
+on the toolchain PenKhata already used, so every later failure belongs to the upgrade alone.
+
+## Known debts carried in on purpose
+
+- The release keystore is currently generated into the GitHub Actions cache with a fixed
+  password, exactly as PenKhata does it. That keeps update-over-install working on the test
+  phone, and it is **not acceptable for Play** — PP-3.1 replaces it with a real upload key in
+  repository secrets.
+- `docs/handover.md` and the emulator harness are not ported yet.
+- Backup files are still written as `penkhata-backup-*.pkh` so an existing PenKhata backup
+  stays recognisable at PP-2.1.

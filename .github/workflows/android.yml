@@ -1,0 +1,80 @@
+name: Build cc-khata
+on: [push, pull_request]
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+    - uses: actions/checkout@v4
+
+    - name: Setup Java 17
+      uses: actions/setup-java@v4
+      with: { java-version: '17', distribution: 'temurin' }
+
+    - name: Setup Gradle
+      uses: gradle/actions/setup-gradle@v3
+      with: { gradle-version: '8.5' }
+
+    # One signing key, kept between runs. Without this every build is a new app identity,
+    # so installing an update needs an uninstall - which wipes the data the build was testing.
+    - name: Restore the signing key
+      id: keystore
+      uses: actions/cache@v4
+      with:
+        path: ${{ runner.temp }}/cckhata.jks
+        key: cckhata-keystore-v1
+
+    - name: Create the signing key on the first run
+      if: ${{ steps.keystore.outputs.cache-hit != 'true' }}
+      run: |
+        keytool -genkeypair -v -keystore "$RUNNER_TEMP/cckhata.jks" \
+          -alias cckhata -keyalg RSA -keysize 2048 -validity 10000 \
+          -storepass cckhata2026 -keypass cckhata2026 \
+          -dname "CN=cc-khata, OU=cc-khata, O=cc-khata, L=Cuttack, S=Odisha, C=IN"
+
+    - name: Decode keystore from secrets
+      if: ${{ env.KEYSTORE_BASE64 != '' }}
+      env: { KEYSTORE_BASE64: '${{ secrets.KEYSTORE_BASE64 }}' }
+      run: echo "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/release.jks"
+
+    # The money maths, checked before anything is built: a wrong number must not reach an APK.
+    - name: Money maths
+      run: python3 money_test.py
+
+    - name: Read the version
+      id: ver
+      run: |
+        V=$(grep -oP 'versionName = "\K[^"]+' app/build.gradle.kts | head -1)
+        echo "name=$V" >> "$GITHUB_OUTPUT"
+        echo "Building cc-khata v$V"
+
+    - name: Build debug APK
+      run: gradle assembleDebug --no-daemon
+
+    - name: Build release APK
+      env:
+        KEYSTORE_PATH: ${{ secrets.KEYSTORE_BASE64 != '' && format('{0}/release.jks', runner.temp) || format('{0}/cckhata.jks', runner.temp) }}
+        KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD != '' && secrets.KEYSTORE_PASSWORD || 'cckhata2026' }}
+        KEY_ALIAS: ${{ secrets.KEY_ALIAS != '' && secrets.KEY_ALIAS || 'cckhata' }}
+        KEY_PASSWORD: ${{ secrets.KEY_PASSWORD != '' && secrets.KEY_PASSWORD || 'cckhata2026' }}
+      run: gradle assembleRelease --no-daemon
+
+    # A shop reads the file name on the download screen, so it names the build and the stage.
+    - name: Name the APKs
+      run: |
+        V="${{ steps.ver.outputs.name }}"
+        cp app/build/outputs/apk/debug/app-debug.apk     "cc-khata-v$V-debug.apk"
+        cp app/build/outputs/apk/release/app-release.apk "cc-khata-v$V-release.apk"
+        ls -lh cc-khata-*.apk
+
+    - name: Upload debug APK
+      uses: actions/upload-artifact@v4
+      with:
+        name: cc-khata-${{ steps.ver.outputs.name }}-debug
+        path: cc-khata-*-debug.apk
+
+    - name: Upload release APK
+      uses: actions/upload-artifact@v4
+      with:
+        name: cc-khata-${{ steps.ver.outputs.name }}-release
+        path: cc-khata-*-release.apk
