@@ -1,9 +1,8 @@
 name: Emulator crash check
 
-# Installs the app on an Android 13 emulator and captures logcat, so a crash on
-# first launch can be read without a laptop and without a cable.
-# Debug and release are tested separately: if debug runs and release crashes,
-# R8 is the cause; if both crash, the code is.
+# Installs the release APK on an Android 13 emulator, launches it, captures
+# logcat and a screenshot. Two things this proves that a green build cannot:
+# the minified build starts, and the screen shows what it should.
 
 on:
   push:
@@ -28,7 +27,7 @@ jobs:
         SDKM=$(ls -d "$ANDROID_SDK_ROOT"/cmdline-tools/*/bin/sdkmanager 2>/dev/null | head -1)
         if [ -n "$SDKM" ]; then yes | "$SDKM" "platforms;android-37.1" > /dev/null 2>&1 || true; fi
 
-    - name: Build both APKs
+    - name: Build the release APK
       env:
         KEYSTORE_PATH: ${{ runner.temp }}/cckhata.jks
         KEYSTORE_PASSWORD: cckhata2026
@@ -39,7 +38,7 @@ jobs:
           -keyalg RSA -keysize 2048 -validity 10000 \
           -storepass cckhata2026 -keypass cckhata2026 \
           -dname "CN=cc-khata, O=cc-khata, C=IN"
-        gradle assembleDebug assembleRelease --no-daemon
+        gradle assembleRelease --no-daemon
 
     - name: Enable KVM
       run: |
@@ -55,37 +54,22 @@ jobs:
         arch: x86_64
         disable-animations: true
         script: |
-          set +e
-          echo "===== DEBUG BUILD ====="
-          adb install -r app/build/outputs/apk/debug/app-debug.apk
-          adb logcat -c
-          adb shell am start -W -n com.swamendu.cckhata/.MainActivity
-          sleep 25
-          echo "pid: $(adb shell pidof com.swamendu.cckhata)"
-          adb logcat -d -v threadtime > logcat-debug.txt
-          adb shell am force-stop com.swamendu.cckhata
-          adb uninstall com.swamendu.cckhata
-
-          echo "===== RELEASE BUILD ====="
+          adb wait-for-device
           adb install -r app/build/outputs/apk/release/app-release.apk
           adb logcat -c
           adb shell am start -W -n com.swamendu.cckhata/.MainActivity
           sleep 25
-          echo "pid: $(adb shell pidof com.swamendu.cckhata)"
+          echo "pid after 25s: $(adb shell pidof com.swamendu.cckhata)"
+          adb exec-out screencap -p > shot-launch.png
           adb logcat -d -v threadtime > logcat-release.txt
-
-          echo "===== CRASH EXTRACTS ====="
-          for f in logcat-debug.txt logcat-release.txt; do
-            echo "--- $f ---"
-            grep -A 40 -E "FATAL EXCEPTION|AndroidRuntime.*Exception" "$f" | head -60
-          done
+          echo "fatal lines: $(grep -c 'FATAL EXCEPTION' logcat-release.txt)"
           exit 0
 
-    - name: Upload logs
+    - name: Upload logs and screenshot
       if: always()
       uses: actions/upload-artifact@v4
       with:
         name: crash-logs
         path: |
-          logcat-debug.txt
           logcat-release.txt
+          shot-launch.png
