@@ -58,9 +58,18 @@ jobs:
           adb install -r app/build/outputs/apk/release/app-release.apk
           adb logcat -c
           adb shell am start -W -n com.swamendu.cckhata/.MainActivity
-          sleep 25
-          echo "pid after 25s: $(adb shell pidof com.swamendu.cckhata)"
-          adb exec-out screencap -p > shot-launch.png
+          sleep 20
+          adb exec-out screencap -p > shot-1-launch.png
+          # walk the onboarding by fraction of the screen, screenshotting after every tap
+          W=$(adb shell wm size | sed 's/.*: //' | cut -dx -f1)
+          H=$(adb shell wm size | sed 's/.*: //' | cut -dx -f2)
+          echo "screen ${W}x${H}"
+          tap() { adb shell input tap $((W*$1/100)) $((H*$2/100)); sleep 3; }
+          tap 50 45; adb exec-out screencap -p > shot-2-after-oneshop.png
+          tap 50 88; adb exec-out screencap -p > shot-3.png
+          tap 50 88; adb exec-out screencap -p > shot-4.png
+          tap 50 30; adb exec-out screencap -p > shot-5.png
+          echo "pid: $(adb shell pidof com.swamendu.cckhata)"
           adb logcat -d -v threadtime > logcat-release.txt
           echo "fatal lines: $(grep -c 'FATAL EXCEPTION' logcat-release.txt)"
           exit 0
@@ -72,4 +81,4 @@ jobs:
         name: crash-logs
         path: |
           logcat-release.txt
-          shot-launch.png
+          shot-*.png

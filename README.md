@@ -33,7 +33,9 @@ PenKhata's memory phase and "PP-0.2" always means a port step.
 | | PP-0.2.2 | Renamed the app to cc khata; version line reads BuildConfig | done |
 | | PP-0.3 | targetSdk 37, edge-to-edge insets, predictive back, storage permission out, lint in CI | done — `1.0.0-PP0.3` |
 | PP-0.4 Place of supply | PP-0.4.1 | Pincode directory + resolution order + tests | done — `1.0.0-PP0.4.1` |
-| | PP-0.4.2 | State box auto-fills from pincode and GSTIN, mismatch warning, district into Address Line 2 | **current** |
+| | PP-0.4.2 | State box auto-fills from pincode and GSTIN, mismatch warning | done — `1.0.0-PP0.4.2` |
+| | PP-0.4.3 | The pincode asset was never loading (AGP expands .gz assets) | done — `1.0.0-PP0.4.3` |
+| PP-0.5 Address block | PP-0.5 | State and District boxes under Address Line 2, filled by the pincode; district no longer lands in Address Line 2; an assumed State is left blank | **current** |
 | PP-1 Platform | PP-1.1 | Edge-to-edge insets on every screen | pending |
 | | PP-1.2 | Predictive back | pending |
 | | PP-1.3 | Large-screen resizability (tablets, foldables) | pending |

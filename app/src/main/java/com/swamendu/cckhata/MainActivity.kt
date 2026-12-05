@@ -434,6 +434,15 @@ fun stateFromGstin(gstin: String): String? {
     return if (g.length == 2 && g.all { it.isDigit() } && STATE_NAMES.containsKey(g)) g else null
 }
 
+// The State box takes a name ("Odisha", "odis") or a code ("21") and answers with the code.
+fun stateCodeFromName(text: String): String? {
+    val t = text.trim()
+    if (t.length == 2 && t.all { it.isDigit() } && STATE_NAMES.containsKey(t)) return t
+    if (t.length < 3) return null
+    return STATE_NAMES.entries.firstOrNull { it.value.equals(t, ignoreCase = true) }?.key
+        ?: STATE_NAMES.entries.firstOrNull { it.value.startsWith(t, ignoreCase = true) }?.key
+}
+
 // Where the State in the box came from, so the screen can say it out loud.
 // gstin > pincode > prefix > typed > assumed.
 data class PlaceOfSupply(val code: String, val source: String, val district: String = "")
@@ -4670,6 +4679,9 @@ fun InvoiceScreen(isQuote: Boolean) {
     // the State box fills itself from the GSTIN, then the pincode. It never overwrites what the
     // counter typed, and it remembers where the answer came from so the screen can say so.
     var autoState by rememberSaveable { mutableStateOf("") }
+    var bDistrict by rememberSaveable { mutableStateOf("") }
+    var bStateName by rememberSaveable { mutableStateOf("") }
+    var autoDistrict by rememberSaveable { mutableStateOf("") }
     var stateSource by rememberSaveable { mutableStateOf("") }
     var stateWarning by rememberSaveable { mutableStateOf("") }
     var iDesc by rememberSaveable { mutableStateOf("") }; var iSerial by rememberSaveable { mutableStateOf("") }
@@ -4742,6 +4754,7 @@ fun InvoiceScreen(isQuote: Boolean) {
     fun clearBill() {
         invNo = nextInvoiceNo(ctx, prefs)
         bName=""; bAddr1=""; bAddr2=""; bLandmark=""; bPincode=""; bPhone=""; bGst=""; bState=""
+        bDistrict=""; bStateName=""; autoDistrict=""; autoState=""
         items = emptyList()
         billDisc=""; exchange=""; cash=""; upi=""; card=""; finance=""
         payMode=""; delNote=""
@@ -4765,9 +4778,16 @@ fun InvoiceScreen(isQuote: Boolean) {
             resolvePlaceOfSupply(ctx, bPincode, bGst, if (userTyped) bState else "", sellerState)
         }
         stateSource = r.source
-        if (r.code.isNotBlank() && !userTyped && bState != r.code) { bState = r.code; autoState = r.code }
-        // the district fills an empty Address Line 2 and nothing else
-        if (r.district.isNotBlank() && !nameLocked && bAddr2.isBlank()) bAddr2 = r.district
+        // "assumed" is not an answer: leave the State box empty rather than writing the
+        // seller's own State into it, which used to show 21 and "State not known" together.
+        if (r.source != "assumed" && r.code.isNotBlank() && !userTyped && bState != r.code) {
+            bState = r.code; autoState = r.code
+        }
+        if (r.source == "assumed" && !userTyped) { bState = ""; autoState = "" }
+        // the district fills its own box, never Address Line 2
+        if (r.district.isNotBlank() && (bDistrict.isBlank() || bDistrict == autoDistrict)) {
+            bDistrict = r.district; autoDistrict = r.district
+        }
         // the GSTIN and the pincode disagreeing is nearly always a wrong pincode or a copied GSTIN
         val fromGstin = stateFromGstin(bGst)
         val fromPin = withContext(Dispatchers.IO) {
@@ -4777,6 +4797,11 @@ fun InvoiceScreen(isQuote: Boolean) {
             "The GSTIN is " + fromGstin + " " + stateName(fromGstin) + ", the pincode " + bPincode.trim() +
             " is " + fromPin.state + " " + stateName(fromPin.state) + ". Check which is wrong."
         else ""
+    }
+    // the State box shows the name, the State Code box holds the number the tax uses
+    LaunchedEffect(bState) {
+        val n = if (bState.trim().length == 2 && STATE_NAMES.containsKey(bState.trim())) stateName(bState.trim()) else ""
+        if (bStateName != n) bStateName = n
     }
     val posState = placeOfSupplyOf(bState, sellerState)
     // Section 186: what this customer has already paid in cash today, plus this bill
@@ -4937,6 +4962,21 @@ fun InvoiceScreen(isQuote: Boolean) {
             OutlinedTextField(bName, {if(!nameLocked) bName=it}, readOnly = nameLocked, label={Text("Name")}, modifier=Modifier.fillMaxWidth(), keyboardOptions=KeyboardOptions(imeAction=ImeAction.Next), keyboardActions=KeyboardActions(onNext={ focusManager.moveFocus(FocusDirection.Down) }))
             OutlinedTextField(bAddr1, {if(!addrReadOnly) bAddr1=it}, readOnly = addrReadOnly, label={Text("Address Line 1")}, modifier=Modifier.fillMaxWidth(), keyboardOptions=KeyboardOptions(imeAction=ImeAction.Next), keyboardActions=KeyboardActions(onNext={ focusManager.moveFocus(FocusDirection.Down) }))
             OutlinedTextField(bAddr2, {if(!addrReadOnly) bAddr2=it}, readOnly = addrReadOnly, label={Text("Address Line 2")}, modifier=Modifier.fillMaxWidth(), keyboardOptions=KeyboardOptions(imeAction=ImeAction.Next), keyboardActions=KeyboardActions(onNext={ focusManager.moveFocus(FocusDirection.Down) }))
+            // State and District sit in the address because that is where a shop reads them.
+            // The pincode fills both; the State Code box further down stays the number the tax uses.
+            Row {
+                OutlinedTextField(bStateName, { v ->
+                    bStateName = v
+                    stateCodeFromName(v)?.let { bState = it; autoState = it }
+                }, readOnly = addrReadOnly, label={Text("State")}, modifier=Modifier.weight(1f),
+                    keyboardOptions=KeyboardOptions(imeAction=ImeAction.Next),
+                    keyboardActions=KeyboardActions(onNext={ focusManager.moveFocus(FocusDirection.Down) }))
+                Spacer(Modifier.width(5.dp))
+                OutlinedTextField(bDistrict, {if(!addrReadOnly) bDistrict=it}, readOnly = addrReadOnly,
+                    label={Text("District")}, modifier=Modifier.weight(1f),
+                    keyboardOptions=KeyboardOptions(imeAction=ImeAction.Next),
+                    keyboardActions=KeyboardActions(onNext={ focusManager.moveFocus(FocusDirection.Down) }))
+            }
             OutlinedTextField(bLandmark, {if(!addrReadOnly) bLandmark=it}, readOnly = addrReadOnly, label={Text("Landmark")}, modifier=Modifier.fillMaxWidth(), keyboardOptions=KeyboardOptions(imeAction=ImeAction.Next), keyboardActions=KeyboardActions(onNext={ focusManager.moveFocus(FocusDirection.Down) }))
             OutlinedTextField(bPincode, {if(!addrReadOnly) bPincode=it}, readOnly = addrReadOnly, label={Text("Pincode")}, keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Number, imeAction=ImeAction.Next), keyboardActions=KeyboardActions(onNext={ focusManager.moveFocus(FocusDirection.Down) }), modifier=Modifier.fillMaxWidth())
             OutlinedTextField(bPhone, {

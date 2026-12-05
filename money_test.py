@@ -533,6 +533,38 @@ def test_pincode_directory():
     check("the same-State delivery is intra-state", resolve("753003", "", "", "21")[0] != "21", False)
 
 
+def test_state_box_takes_a_name_or_a_code():
+    """The State box accepts "Odisha", "odis" or "21", and always answers with the code.
+
+    Mirrors stateCodeFromName in MainActivity.kt. The tax needs the two-digit code; the
+    shopkeeper should never have to know that.
+    """
+    import os
+    root = os.path.dirname(os.path.abspath(__file__))
+    src = open(os.path.join(root, "app", "src", "main", "java", "com", "swamendu",
+                            "cckhata", "MainActivity.kt"), encoding="utf-8").read()
+    names = dict(re.findall(r'"(\d{2})" to "([^"]+)"', src))
+    ok("the State table was read from the app", len(names) >= 36)
+
+    def code_from(text):
+        t = text.strip()
+        if len(t) == 2 and t.isdigit() and t in names: return t
+        if len(t) < 3: return None
+        for k, v in names.items():
+            if v.lower() == t.lower(): return k
+        for k, v in names.items():
+            if v.lower().startswith(t.lower()): return k
+        return None
+
+    check("a full name gives the code", code_from("Odisha"), "21")
+    check("lower case works", code_from("odisha"), "21")
+    check("a prefix works", code_from("Chhatt"), "22")
+    check("a code is taken as given", code_from("22"), "22")
+    check("a wrong code is not accepted", code_from("99"), None)
+    check("two letters are not a State", code_from("Od"), None)
+    check("junk gives nothing", code_from("zzzz"), None)
+
+
 def test_table_13_adds_up():
     """Table 13 of GSTR-1: for each series, the first and last number, issued, and cancelled.
 
@@ -1156,6 +1188,7 @@ def main():
                test_invoice_number_fits_sixteen,
                test_place_of_supply_decides_the_tax,
                test_pincode_directory,
+               test_state_box_takes_a_name_or_a_code,
                test_table_13_adds_up,
                test_cash_limit_section_186,
                test_the_two_mandatory_gates,
