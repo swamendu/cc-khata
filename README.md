@@ -27,8 +27,8 @@ PenKhata's memory phase and "PP-0.2" always means a port step.
 
 | Phase | Stage | What it does | Status |
 |---|---|---|---|
-| PP-0 Foundation | PP-0.1 | Copy the source, new package, APK naming, CI green on the **old** toolchain | **current** |
-| | PP-0.2 | Toolchain lift: AGP 8.9+, Gradle 8.13+, Kotlin 2.x, Compose BOM current, compileSdk 37 | pending |
+| PP-0 Foundation | PP-0.1 | Copy the source, new package, APK naming, CI green on the **old** toolchain | done — `1.0.0-PP0.1` |
+| | PP-0.2 | Toolchain lift: AGP 8.9+, Gradle 8.13+, Kotlin 2.x, Compose BOM current, compileSdk 37 | **current** |
 | | PP-0.3 | targetSdk 37 and the behaviour changes it forces | pending |
 | PP-1 Platform | PP-1.1 | Edge-to-edge insets on every screen | pending |
 | | PP-1.2 | Predictive back | pending |

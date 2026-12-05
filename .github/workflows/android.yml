@@ -13,7 +13,7 @@ jobs:
 
     - name: Setup Gradle
       uses: gradle/actions/setup-gradle@v3
-      with: { gradle-version: '8.5' }
+      with: { gradle-version: '8.13' }
 
     # One signing key, kept between runs. Without this every build is a new app identity,
     # so installing an update needs an uninstall - which wipes the data the build was testing.
