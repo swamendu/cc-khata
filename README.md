@@ -39,8 +39,10 @@ PenKhata's memory phase and "PP-0.2" always means a port step.
 | PP-0.6 The bill | PP-0.6 | District and State on the form and on the printed bill | done — `1.0.0-PP0.6` |
 | PP-0.7 Stock rule | PP-0.7 | A bill may only carry what is in stock; serial must match its model; no override | done — `1.0.0-PP0.7` |
 | PP-0.8 RESET | PP-0.8 | RESET and a saved bill rebuild the form from a key | done — `1.0.0-PP0.8` |
-| PP-3 HSN rates | PP-3.1 | Import an HSN rate list from CSV or XLSX, with a preview before anything is written | **current** |
-| | PP-3.2 | The same from a PDF (digital PDFs only) | **current** |
+| PP-3 HSN rates | PP-3.1 | Import an HSN rate list from CSV or XLSX, preview before writing | done — `1.0.0-PP3.1` |
+| | PP-3.2 | The same from a PDF (digital PDFs only) | done — `1.0.0-PP3.2` |
+| PP-4 Screenshots | PP-4.1–4.2 | Roborazzi renders screens on the JVM; four screens captured with a seeded shop | done — `1.0.0-PP4.1` |
+| | PP-4.3 | Duplicate place-of-supply line removed, one shared colour scheme, a filled-buyer screenshot | **current** |
 | PP-1 Platform | PP-1.1 | Edge-to-edge insets on every screen | pending |
 | | PP-1.2 | Predictive back | pending |
 | | PP-1.3 | Large-screen resizability (tablets, foldables) | pending |

@@ -67,6 +67,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.FileProvider
@@ -1594,7 +1595,7 @@ class MainActivity : FragmentActivity() {
         // minified build that lost a class fails at launch, in front of the emulator check,
         // instead of the first time a shopkeeper picks a PDF.
         try { com.tom_roush.pdfbox.android.PDFBoxResourceLoader.init(applicationContext) } catch (e: Exception) { }
-        setContent { MaterialTheme(colorScheme = lightColorScheme(primary = Color(0xFF2E7D32))) {
+        setContent { MaterialTheme(colorScheme = AppColorScheme) {
             TextSize.load(getSharedPreferences("penkhata_data", android.content.Context.MODE_PRIVATE))
             Box(Modifier.fillMaxSize().background(Color.White)
                 .windowInsetsPadding(WindowInsets.systemBars.union(WindowInsets.displayCutout))) {
@@ -4772,6 +4773,10 @@ fun LoginScreen(prefs: android.content.SharedPreferences, unlock: () -> Unit) {
 // hand is how the customer lock outlived a RESET: nameLocked was never on the list, and neither
 // was any field added after it. A new key re-creates every value, including the ones nobody
 // remembered to add to a list.
+// The shop's green, in one place: the app and the screenshot tests both use this, so a
+// screenshot cannot show a colour the phone never shows.
+val AppColorScheme = lightColorScheme(primary = Color(0xFF2E7D32))
+
 @Composable
 fun InvoiceScreen(isQuote: Boolean) {
     var formKey by rememberSaveable { mutableStateOf(0) }
@@ -5088,11 +5093,11 @@ fun BillForm(isQuote: Boolean, onNewBill: () -> Unit) {
                 }
             }
             val addrReadOnly = nameLocked && !addrUnlock
-            OutlinedTextField(bName, {if(!nameLocked) bName=it}, readOnly = nameLocked, label={Text("Name")}, modifier=Modifier.fillMaxWidth(), keyboardOptions=KeyboardOptions(imeAction=ImeAction.Next), keyboardActions=KeyboardActions(onNext={ focusManager.moveFocus(FocusDirection.Down) }))
+            OutlinedTextField(bName, {if(!nameLocked) bName=it}, readOnly = nameLocked, label={Text("Name")}, modifier=Modifier.fillMaxWidth().testTag("buyerName"), keyboardOptions=KeyboardOptions(imeAction=ImeAction.Next), keyboardActions=KeyboardActions(onNext={ focusManager.moveFocus(FocusDirection.Down) }))
             OutlinedTextField(bAddr1, {if(!addrReadOnly) bAddr1=it}, readOnly = addrReadOnly, label={Text("Address Line 1")}, modifier=Modifier.fillMaxWidth(), keyboardOptions=KeyboardOptions(imeAction=ImeAction.Next), keyboardActions=KeyboardActions(onNext={ focusManager.moveFocus(FocusDirection.Down) }))
             OutlinedTextField(bAddr2, {if(!addrReadOnly) bAddr2=it}, readOnly = addrReadOnly, label={Text("Address Line 2")}, modifier=Modifier.fillMaxWidth(), keyboardOptions=KeyboardOptions(imeAction=ImeAction.Next), keyboardActions=KeyboardActions(onNext={ focusManager.moveFocus(FocusDirection.Down) }))
             OutlinedTextField(bLandmark, {if(!addrReadOnly) bLandmark=it}, readOnly = addrReadOnly, label={Text("Landmark")}, modifier=Modifier.fillMaxWidth(), keyboardOptions=KeyboardOptions(imeAction=ImeAction.Next), keyboardActions=KeyboardActions(onNext={ focusManager.moveFocus(FocusDirection.Down) }))
-            OutlinedTextField(bPincode, {if(!addrReadOnly) bPincode=it}, readOnly = addrReadOnly, label={Text("Pincode")}, keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Number, imeAction=ImeAction.Next), keyboardActions=KeyboardActions(onNext={ focusManager.moveFocus(FocusDirection.Down) }), modifier=Modifier.fillMaxWidth())
+            OutlinedTextField(bPincode, {if(!addrReadOnly) bPincode=it}, readOnly = addrReadOnly, label={Text("Pincode")}, keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Number, imeAction=ImeAction.Next), keyboardActions=KeyboardActions(onNext={ focusManager.moveFocus(FocusDirection.Down) }), modifier=Modifier.fillMaxWidth().testTag("buyerPincode"))
             OutlinedTextField(bPhone, {
                 bPhone = it
                 applyCustomerByPhone(it)
@@ -5134,16 +5139,16 @@ fun BillForm(isQuote: Boolean, onNewBill: () -> Unit) {
                     keyboardOptions=KeyboardOptions(imeAction=ImeAction.Next),
                     keyboardActions=KeyboardActions(onNext={ focusManager.moveFocus(FocusDirection.Down) }))
             }
-            val posInter = posState.trim().isNotEmpty() && posState.trim() != sellerState.trim()
             if (stateSource == "ambiguous")
                 Text("\u26a0 This pincode covers more than one State - choose the State yourself.", fontSize = 11.sp, color = Color(0xFFB26A00))
             else if (stateSource == "assumed")
                 Text("\u26a0 State not known - this bill will be charged CGST + SGST. Enter the pincode or the GSTIN.", fontSize = 11.sp, color = Color(0xFFB26A00))
-            else if (posState.trim().isNotEmpty())
-                Text("Place of supply: " + posState.trim() + " " + stateName(posState) +
-                     (if (posInter) " \u00b7 inter-state (IGST)" else " \u00b7 intra-state (CGST + SGST)") +
-                     when (stateSource) { "gstin" -> " \u00b7 from the GSTIN"; "pincode" -> " \u00b7 from the pincode"; "prefix" -> " \u00b7 from the pincode area"; else -> "" },
-                    fontSize = 11.sp, color = if (posInter) Color(0xFF2E7D32) else Color.Gray)
+            else if (stateSource == "gstin" || stateSource == "pincode" || stateSource == "prefix")
+                Text(when (stateSource) {
+                        "gstin" -> "State taken from the GSTIN"
+                        "pincode" -> "State and district taken from the pincode"
+                        else -> "State taken from the pincode area"
+                     }, fontSize = 11.sp, color = Color.Gray)
             if (stateWarning.isNotBlank())
                 Text("\u26a0 " + stateWarning, fontSize = 11.sp, color = Color(0xFFB26A00))
             // Rule 159: above two lakh the PAN is a particular the invoice cannot be short of

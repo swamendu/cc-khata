@@ -3,7 +3,9 @@ package com.swamendu.cckhata
 import android.content.Context
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.performTextInput
 import com.github.takahirom.roborazzi.captureRoboImage
 import org.junit.Before
 import org.junit.Rule
@@ -17,9 +19,10 @@ import org.robolectric.annotation.GraphicsMode
 // Looking at screens the emulator cannot reach. Robolectric gives a real Context and a real
 // SQLite database, so a screen that reads stock and prefs renders as it does on the phone.
 //
-// The data is seeded first, otherwise every screenshot is a page of empty boxes: an empty shop
-// proves the layout compiles, not that it works. If a screen cannot be set up, the test must
-// fail - a check that never runs has cost this project three times already.
+// Two things this harness got wrong once and must not again:
+//  - an empty shop, which renders a page of empty boxes. The data is seeded first.
+//  - a bare MaterialTheme, which drew purple buttons where the phone shows green. Both the app
+//    and these tests now use AppColorScheme, so they cannot drift.
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(sdk = [33], qualifiers = "w411dp-h891dp-xxhdpi")
@@ -60,16 +63,33 @@ class ScreenshotTest {
     @Config(qualifiers = "w411dp-h1600dp-xxhdpi")
     fun billForm() {
         compose.setContent {
-            MaterialTheme { BillForm(isQuote = false, onNewBill = { }) }
+            MaterialTheme(colorScheme = AppColorScheme) { BillForm(isQuote = false, onNewBill = { }) }
         }
         compose.waitForIdle()
         compose.onRoot().captureRoboImage("build/screenshots/1-bill-form.png")
     }
 
+    // A filled buyer. Typing a pincode must fill District and State, and the place of supply
+    // must say so once - not twice, which is what the first screenshots caught.
+    @Test
+    @Config(qualifiers = "w411dp-h1600dp-xxhdpi")
+    fun billFormWithBuyer() {
+        compose.setContent {
+            MaterialTheme(colorScheme = AppColorScheme) { BillForm(isQuote = false, onNewBill = { }) }
+        }
+        compose.waitForIdle()
+        compose.onNodeWithTag("buyerName").performTextInput("SANDHYARANI SAMAL")
+        compose.onNodeWithTag("buyerPincode").performTextInput("753004")
+        compose.waitForIdle()
+        Thread.sleep(500)
+        compose.waitForIdle()
+        compose.onRoot().captureRoboImage("build/screenshots/1b-bill-form-with-buyer.png")
+    }
+
     @Test
     fun settings() {
         compose.setContent {
-            MaterialTheme { SettingsScreen(hasPinSet = true, onDataChanged = { }, onPinSave = { }, startTab = "business") }
+            MaterialTheme(colorScheme = AppColorScheme) { SettingsScreen(hasPinSet = true, onDataChanged = { }, onPinSave = { }, startTab = "business") }
         }
         compose.waitForIdle()
         compose.onRoot().captureRoboImage("build/screenshots/2-settings.png")
@@ -78,7 +98,7 @@ class ScreenshotTest {
     @Test
     fun stock() {
         compose.setContent {
-            MaterialTheme { StockScreen() }
+            MaterialTheme(colorScheme = AppColorScheme) { StockScreen() }
         }
         compose.waitForIdle()
         compose.onRoot().captureRoboImage("build/screenshots/3-stock.png")
@@ -87,7 +107,7 @@ class ScreenshotTest {
     @Test
     fun bills() {
         compose.setContent {
-            MaterialTheme { BillsScreen() }
+            MaterialTheme(colorScheme = AppColorScheme) { BillsScreen() }
         }
         compose.waitForIdle()
         compose.onRoot().captureRoboImage("build/screenshots/4-bills.png")
