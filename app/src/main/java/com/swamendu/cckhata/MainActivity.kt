@@ -2837,7 +2837,7 @@ fun SchemeScreen() {
                     }
                 }
                 Spacer(Modifier.height(4.dp))
-                Text("Settled by " + detail.settleBy.toLowerCase() + (if(detail.needsImei) "  \u00b7  needs IMEI upload" else "") +
+                Text("Settled by " + detail.settleBy.lowercase() + (if(detail.needsImei) "  \u00b7  needs IMEI upload" else "") +
                      (if(detail.noCombine.isNotBlank()) "  \u00b7  not with " + detail.noCombine else ""),
                     fontSize = 10.sp, color = Color.Gray)
                 if(detail.models.isNotEmpty()) {
