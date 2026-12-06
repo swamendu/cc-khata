@@ -1075,7 +1075,7 @@ def test_the_customer_grid_query_counts_the_right_people():
     con.execute("INSERT INTO bills VALUES(?,?,?,?,0,0)", (now - 5 * day, '4', 60000.0, 0.0))
 
     cells, total, new, repeat, dormant = {}, 0, 0, 0, 0
-    for band, rec, n, rep, nw, dorm, due, owe in con.execute(sql):
+    for band, rec, n, rep, nw, dorm, due, owe, value in con.execute(sql):
         cells[(band, rec)] = n
         total += n; repeat += rep; new += nw; dormant += dorm
 
@@ -1087,6 +1087,60 @@ def test_the_customer_grid_query_counts_the_right_people():
     check("two bought for the first time this month", new, 2)
     check("nobody has two bills yet", repeat, 0)
     check("one is dormant", dormant, 1)
+
+
+def test_searching_for_a_handset_finds_its_buyer():
+    """Mirrors phonesMatchingItems: an IMEI or a model, looked up in the bill lines.
+
+    The bill lines are stored as text, so this is a LIKE over them. Wildcards in the search are
+    stripped first: a phone number is digits, but a model name can contain anything.
+    """
+    import os, sqlite3
+    root = os.path.dirname(os.path.abspath(__file__))
+    src = open(os.path.join(root, "app", "src", "main", "java", "com", "swamendu",
+                            "cckhata", "MainActivity.kt"), encoding="utf-8").read()
+    i = src.index("fun phonesMatchingItems(")
+    a = src.index('"SELECT DISTINCT bphone', i)
+    b = src.index('"', a + 1)
+    sql = src[a + 1:b]
+
+    con = sqlite3.connect(":memory:")
+    con.execute("CREATE TABLE bills(bphone TEXT, lines TEXT, cancelled INTEGER)")
+    con.execute("INSERT INTO bills VALUES('9776124931', ?, 0)",
+                ('[{"desc":"GALAXY S25 ULTRA 12/256","serial":"356289265726685"}]',))
+    con.execute("INSERT INTO bills VALUES('9703967419', ?, 0)",
+                ('[{"desc":"VIVO Y400 5G 8/128","serial":"350600000000311"}]',))
+    con.execute("INSERT INTO bills VALUES('9907439414', ?, 1)",
+                ('[{"desc":"GALAXY S25 ULTRA 12/256","serial":"111111111111111"}]',))
+
+    def find(q):
+        needle = q.strip().replace("%", "").replace("_", "")
+        if len(needle) < 3:
+            return set()
+        return set(r[0] for r in con.execute(sql, ("%" + needle + "%",)))
+
+    ok("a full IMEI finds its buyer", "9776124931" in find("356289265726685"))
+    ok("a partial IMEI does too", "9776124931" in find("3562892"))
+    ok("a model finds every buyer of it", find("GALAXY S25") == {"9776124931"})
+    ok("a cancelled bill is not a buyer", "9907439414" not in find("GALAXY S25"))
+    ok("a different handset finds the other customer", find("VIVO Y400") == {"9703967419"})
+    ok("two characters search nothing", find("35") == set())
+    ok("a wildcard is not a search term", "9776124931" not in find("%%"))
+
+
+def test_short_money_for_a_grid_cell():
+    """Mirrors inrShort. A cell is a few characters wide."""
+    def short(v):
+        if v >= 10000000: return "%.1fCr" % (v / 10000000.0)
+        if v >= 100000: return "%.1fL" % (v / 100000.0)
+        if v >= 1000: return "%.0fk" % (v / 1000.0)
+        return str(round(v))
+    ok("a lakh and a bit", short(120000.0) == "1.2L")
+    ok("a crore", short(25000000.0) == "2.5Cr")
+    ok("forty five thousand", short(45000.0) == "45k")
+    ok("small change", short(850.0) == "850")
+    ok("zero", short(0.0) == "0")
+    ok("a round lakh", short(100000.0) == "1.0L")
 
 
 def test_reset_rebuilds_the_bill_form():
@@ -1773,6 +1827,8 @@ def main():
                test_composables_keep_their_annotation,
                test_the_matrix_bands_are_one_definition,
                test_the_customer_grid_query_counts_the_right_people,
+               test_searching_for_a_handset_finds_its_buyer,
+               test_short_money_for_a_grid_cell,
                test_table_13_adds_up,
                test_cash_limit_section_186,
                test_the_two_mandatory_gates,

@@ -4278,14 +4278,38 @@ fun FinanceScreen() {
 // The overview, counted in SQL. The tiles and the 5x5 grid are aggregates over every customer,
 // and computing them by loading every customer into memory is what would make 10,000 of them
 // slow. This returns at most 25 rows, whatever the size of the book.
+// A grid cell is a few characters wide, so a lakh becomes "1.2L" rather than 120,000.
+fun inrShort(v: Double): String = when {
+    v >= 10000000.0 -> String.format(Locale.ENGLISH, "%.1fCr", v / 10000000.0)
+    v >= 100000.0 -> String.format(Locale.ENGLISH, "%.1fL", v / 100000.0)
+    v >= 1000.0 -> String.format(Locale.ENGLISH, "%.0fk", v / 1000.0)
+    else -> Math.round(v).toString()
+}
+
 data class CrmAggregate(val total: Int, val newThisMonth: Int, val repeat: Int,
-                        val dormant: Int, val due: Double, val owing: Int, val grid: List<Int>)
+                        val dormant: Int, val due: Double, val owing: Int, val grid: List<Int>,
+                        val valueGrid: List<Double>)
 data class CellPerson(val name: String, val phone: String, val bills: Int, val spendFy: Double)
 
 // The band boundaries live here, in SQL, and nowhere else. The list filters and the grid must
 // agree or the same customer appears in two places.
+// "Who bought this handset?" - the most common question at a phone counter, and the one thing
+// the customer search could not answer. The bill lines carry the model and the IMEI.
+fun phonesMatchingItems(ctx: Context, q: String): Set<String> {
+    val out = HashSet<String>()
+    val needle = q.trim().replace("%", "").replace("_", "")
+    if (needle.length < 3) return out
+    try {
+        db(ctx).readableDatabase.rawQuery(
+            "SELECT DISTINCT bphone FROM bills WHERE IFNULL(cancelled,0) = 0 AND IFNULL(lines,'') LIKE ? LIMIT 500",
+            arrayOf("%" + needle + "%")).use { c -> while (c.moveToNext()) out.add(c.getString(0) ?: "") }
+    } catch(e: Exception) { noteLoadError("serial search", e) }
+    return out
+}
+
 fun customerAggregates(ctx: Context, now: Long, monthStart: Long): CrmAggregate {
     val grid = IntArray(25)
+    val valueGrid = DoubleArray(25)
     var total = 0; var newC = 0; var rep = 0; var dorm = 0; var due = 0.0; var owing = 0
     try {
         val fy = fyStartMs()
@@ -4295,7 +4319,7 @@ fun customerAggregates(ctx: Context, now: Long, monthStart: Long): CrmAggregate 
         // month" was measured against the financial year and every bill fell below "now", which
         // put the whole book in the lowest spend band.
         db(ctx).readableDatabase.rawQuery("""
-            SELECT band, rec, COUNT(*), SUM(nb > 1), SUM(isNew), SUM(d > 90), SUM(due), SUM(due > 0.5)
+            SELECT band, rec, COUNT(*), SUM(nb > 1), SUM(isNew), SUM(d > 90), SUM(due), SUM(due > 0.5), SUM(sf)
             FROM (
               SELECT nb, due, isNew, sf, d,
                 CASE WHEN sf >= 100000 THEN 0 WHEN sf >= 50000 THEN 1 WHEN sf >= 25000 THEN 2
@@ -4317,14 +4341,17 @@ fun customerAggregates(ctx: Context, now: Long, monthStart: Long): CrmAggregate 
         """.trimIndent(), null).use { c ->
             while (c.moveToNext()) {
                 val band = c.getInt(0); val rec = c.getInt(1); val n = c.getInt(2)
-                if (band in 0..4 && rec in 0..4) grid[band * 5 + rec] = n
+                if (band in 0..4 && rec in 0..4) {
+                    grid[band * 5 + rec] = n
+                    valueGrid[band * 5 + rec] = c.getDouble(8)
+                }
                 total += n
                 rep += c.getInt(3); newC += c.getInt(4); dorm += c.getInt(5); due += c.getDouble(6)
                 owing += c.getInt(7)
             }
         }
     } catch(e: Exception) { noteLoadError("customer aggregates", e) }
-    return CrmAggregate(total, newC, rep, dorm, due, owing, grid.toList())
+    return CrmAggregate(total, newC, rep, dorm, due, owing, grid.toList(), valueGrid.toList())
 }
 
 // Who is in one cell. Asked for only when a cell is tapped, so the grid costs nothing until then.
@@ -4355,12 +4382,20 @@ fun customersInCell(ctx: Context, band: Int, rec: Int, now: Long, limit: Int = 3
 }
 
 @Composable
-fun CrmMatrix(grid: List<Int>, picked: Pair<Int, Int>?, pickedPeople: List<CellPerson>,
-              onPick: (Int, Int) -> Unit, onClose: () -> Unit, onOpen: (String) -> Unit) {
+fun CrmMatrix(grid: List<Int>, valueGrid: List<Double>, showMoney: Boolean,
+              picked: Pair<Int, Int>?, pickedPeople: List<CellPerson>,
+              onPick: (Int, Int) -> Unit, onToggleMoney: () -> Unit,
+              onClose: () -> Unit, onOpen: (String) -> Unit) {
     val valueLabels = listOf("\u20b91L+", "\u20b950k-1L", "\u20b925-50k", "\u20b910-25k", "under 10k")
     val recLabels = listOf("30 days", "3 m", "6 m", "1 y", "older")
 
     Column(Modifier.fillMaxWidth().padding(top = 6.dp)) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+            TextButton(onClick = onToggleMoney, contentPadding = PaddingValues(horizontal = 4.dp, vertical = 0.dp)) {
+                Text(if (showMoney) "COUNTS" else "MONEY", fontSize = 9.sp,
+                    fontWeight = FontWeight.Bold, color = Color(0xFF2E7D32))
+            }
+        }
         Row(Modifier.fillMaxWidth()) {
             Text("SPEND \u2193 / LAST \u2192", fontSize = 9.sp, fontWeight = FontWeight.Bold,
                 color = Color.Gray, modifier = Modifier.weight(1.5f))
@@ -4375,7 +4410,9 @@ fun CrmMatrix(grid: List<Int>, picked: Pair<Int, Int>?, pickedPeople: List<CellP
                 Text(label, fontSize = 10.sp, modifier = Modifier.weight(1.5f), maxLines = 1)
                 for(c in 0..4) {
                     val n = grid[v * 5 + c]
-                    Text(if(n == 0) "\u2013" else n.toString(), fontSize = 10.sp,
+                    val money = valueGrid.getOrElse(v * 5 + c) { 0.0 }
+                    Text(if (showMoney) { if (money <= 0.0) "\u2013" else inrShort(money) }
+                         else { if(n == 0) "\u2013" else n.toString() }, fontSize = 10.sp,
                         color = if(n == 0) Color.Gray else Color(0xFF1A1A1A),
                         fontWeight = if(c <= 1 && v <= 1 && n > 0) FontWeight.Bold else FontWeight.Normal,
                         modifier = Modifier.weight(1f).clickable(enabled = n > 0) { onPick(v, c) })
@@ -4597,9 +4634,10 @@ fun CrmScreen() {
     val monthStart = remember {
         Calendar.getInstance().apply { set(Calendar.DAY_OF_MONTH, 1); set(Calendar.HOUR_OF_DAY, 0); set(Calendar.MINUTE, 0) }.timeInMillis
     }
-    val agg by produceState(initialValue = CrmAggregate(0, 0, 0, 0, 0.0, 0, List(25) { 0 }), reload) {
+    val agg by produceState(initialValue = CrmAggregate(0, 0, 0, 0, 0.0, 0, List(25) { 0 }, List(25) { 0.0 }), reload) {
         value = withContext(Dispatchers.IO) { customerAggregates(ctx, now, monthStart) }
     }
+    var matrixMoney by rememberSaveable { mutableStateOf(false) }
     var cell by remember { mutableStateOf<Pair<Int, Int>?>(null) }
     var cellPeople by remember { mutableStateOf(emptyList<CellPerson>()) }
     LaunchedEffect(cell) {
@@ -4625,8 +4663,14 @@ fun CrmScreen() {
         "lost" -> rows.filter { it.lastMs > 0 && now - it.lastMs > 365L * 86400000L }.sortedBy { it.lastMs }
         else -> rows.sortedBy { it.name.lowercase() }
     }
+    // a search also looks inside the bill lines, so an IMEI or a model finds its buyer
+    val serialPhones by produceState(initialValue = emptySet<String>(), q) {
+        value = if (q.trim().length < 3) emptySet()
+                else withContext(Dispatchers.IO) { phonesMatchingItems(ctx, q) }
+    }
     val filtered = segmentRows.filter { r ->
         q.isBlank() || (r.name + " " + r.phone + " " + r.gst).lowercase().contains(q.trim().lowercase())
+            || serialPhones.contains(r.phone)
     }
     val shown = when(sort) {
         "spend" -> filtered.sortedByDescending { it.spend }
@@ -4728,7 +4772,7 @@ fun CrmScreen() {
             }
         }
 
-        OutlinedTextField(q, { q = it }, label = { Text("Search name, phone or GSTIN") },
+        OutlinedTextField(q, { q = it }, label = { Text("Name, phone, GSTIN, IMEI or model") },
             modifier = Modifier.fillMaxWidth().padding(top = 8.dp), singleLine = true)
 
         // One dropdown for who, one for the order. Nine segments never fitted across a phone,
@@ -4803,8 +4847,9 @@ fun CrmScreen() {
             if(agg.total == 0) item {
                 Text("No customers yet.", fontSize = 13.sp, color = Color.Gray, modifier = Modifier.padding(top = 12.dp))
             } else item {
-                CrmMatrix(agg.grid, cell, cellPeople,
+                CrmMatrix(agg.grid, agg.valueGrid, matrixMoney, cell, cellPeople,
                     onPick = { b, r -> cell = b to r },
+                    onToggleMoney = { matrixMoney = !matrixMoney },
                     onClose = { cell = null },
                     onOpen = { phone -> cell = null; openPhone = phone })
             }

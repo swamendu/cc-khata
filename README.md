@@ -51,7 +51,10 @@ PenKhata's memory phase and "PP-0.2" always means a port step.
 | | PP-6.4 | Batch settlement: several phones for one lump sum, split exactly | done — `1.0.0-PP6.4` |
 | PP-7 Customers at scale | PP-7.1 | The finance record reads as a sentence; the matrix counts the people the header claims | **current** |
 | | PP-7.2 | Tiles and matrix counted in SQL; the overview never loads a customer row | done — `1.0.0-PP7.2` |
-| | PP-7.3 | The aggregate query bound its parameters in the wrong order; every band was wrong | **current** |
+| | PP-7.3 | The aggregate query bound its parameters in the wrong order; every band was wrong | done — `1.0.0-PP7.3` |
+| | PP-5.2 | Matrix shows money as well as counts | **current** |
+| | PP-5.3 | Search by IMEI or model finds who bought it | **current** |
+| | PP-5.4 | The A–Z jump strip | pending |
 | | PP-5.2 | A–Z jump strip, matrix money toggle and a due-by-age grid | pending |
 | PP-1 Platform | PP-1.1 | Edge-to-edge insets on every screen | pending |
 | | PP-1.2 | Predictive back | pending |
