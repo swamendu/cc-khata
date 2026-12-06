@@ -4797,7 +4797,6 @@ fun agoLabel(ms: Long, now: Long = System.currentTimeMillis()): String {
     }
 }
 
-@Composable
 // A financed bill stores FINANCE|lender|tenure|emi|disbursed|loanId, and some older bills carry
 // an extra empty field. Printed raw it reads "Finance FINANCE||IDFC First Bank|24|4389|91786|...",
 // which is a database row, not a sentence. Blank fields are dropped, which normalises both shapes.
@@ -4817,6 +4816,7 @@ fun financeLabel(raw: String): String {
     return "Finance" + (if (bits.isEmpty()) "" else " \u00b7 " + bits.joinToString(" \u00b7 "))
 }
 
+@Composable
 fun CustomerRowView(r: CustomerRow, onClick: () -> Unit) {
     Row(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(vertical = 7.dp), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {

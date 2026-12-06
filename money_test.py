@@ -980,6 +980,25 @@ def test_a_finance_line_reads_as_a_sentence():
     ok("a non finance string is left alone", label("CASH") == "CASH")
 
 
+def test_composables_keep_their_annotation():
+    """Three times now a helper has been inserted between an @Composable and the function it
+    belongs to, leaving the composable unannotated. The compiler catches it, but only after a
+    build. This catches it in a second."""
+    import os, re
+    root = os.path.dirname(os.path.abspath(__file__))
+    src = open(os.path.join(root, "app", "src", "main", "java", "com", "swamendu",
+                            "cckhata", "MainActivity.kt"), encoding="utf-8").read()
+    for name in ["InvoiceScreen", "BillForm", "CustomerRowView", "CrmScreen", "CrmMatrix",
+                 "TradeInsScreen", "StockMasterScreen", "BillsScreen", "SettingsScreen"]:
+        # the declaration may put @Composable on its own line or on the same one
+        ok(name + " keeps its @Composable",
+           re.search(r"@Composable[\s\S]{0,120}?fun " + name + r"\(", src) is not None)
+    # and a helper must not be the thing that carries it
+    ok("no pure function is marked composable by accident",
+       re.search(r"@Composable\s*\nfun (financeLabel|agoLabel|parseCsv|parseHsnTable|allocateShare)\(",
+                 src) is None)
+
+
 def test_reset_rebuilds_the_bill_form():
     """A hand-written reset list drifts: nameLocked was never on it, so RESET left the buyer
     locked to a customer whose details it had just erased. This guards the shape of the fix,
@@ -1661,6 +1680,7 @@ def main():
                test_the_trade_in_asks_the_right_question,
                test_a_lump_sum_splits_exactly,
                test_a_finance_line_reads_as_a_sentence,
+               test_composables_keep_their_annotation,
                test_table_13_adds_up,
                test_cash_limit_section_186,
                test_the_two_mandatory_gates,
