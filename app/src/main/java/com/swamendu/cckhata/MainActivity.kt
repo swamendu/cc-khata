@@ -4480,9 +4480,10 @@ fun TradeInsScreen() {
                     Text(if (t.vendorRate > 0.0) "vendor \u20b9" + inr(t.vendorRate) else "no vendor rate",
                         fontSize = 10.sp, color = if (t.vendorRate > 0.0) Color(0xFF1A1A1A) else Color(0xFFB26A00))
                     Text(if (done) "got \u20b9" + inr(t.resalePrice)
-                         else "margin \u20b9" + inr((if (t.vendorRate > 0.0) t.vendorRate else 0.0) - t.buyback),
+                         else if (t.vendorRate > 0.0) "margin \u20b9" + inr(t.vendorRate - t.buyback)
+                         else "not priced yet",
                         fontSize = 10.sp, fontWeight = FontWeight.Bold,
-                        color = if (done) Color(0xFF1A1A1A) else Color(0xFF2E7D32))
+                        color = when { done -> Color(0xFF1A1A1A); t.vendorRate > 0.0 -> Color(0xFF2E7D32); else -> Color(0xFFB26A00) })
                 }
                 if (!done && !selecting) TextButton(onClick = {
                     settling = listOf(t)
@@ -10314,6 +10315,7 @@ fun saveTradeIn(ctx: Context, t: TradeIn): Long = try {
     cv.put("sellerName", t.sellerName.trim()); cv.put("sellerPhone", t.sellerPhone.trim())
     cv.put("condition", t.condition); cv.put("declaration", if(t.declaration) 1 else 0)
     cv.put("vendorId", t.vendorId); cv.put("vendorRate", t.vendorRate)
+    cv.put("resaleMs", t.resaleMs); cv.put("resalePrice", t.resalePrice)
     cv.put("ms", ms)
     w.insertWithOnConflict("trade_ins", null, cv, android.database.sqlite.SQLiteDatabase.CONFLICT_REPLACE)
 
