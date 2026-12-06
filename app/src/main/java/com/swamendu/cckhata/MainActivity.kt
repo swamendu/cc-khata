@@ -6115,7 +6115,7 @@ fun <T> loadState(initial: T, key1: Any?, key2: Any? = null, loader: suspend () 
                 fontSize = 10.sp, color = Color.Gray)
             openBills.sortedByDescending { it.whenMs }.take(6).forEach { b ->
                 Row(Modifier.fillMaxWidth().padding(top = 4.dp), Arrangement.SpaceBetween) {
-                    Text(b.inv + "  \u00b7  " + (b.buyer.ifBlank { "walk-in" }), fontSize = 10.sp, maxLines = 1,
+                    Text(b.invNo + "  \u00b7  " + (b.buyer.ifBlank { "walk-in" }), fontSize = 10.sp, maxLines = 1,
                         modifier = Modifier.weight(1f))
                     Text("\u20b9" + fmt(b.balance), fontSize = 10.sp, fontWeight = FontWeight.Bold, color = Color(0xFFB26A00))
                 }
