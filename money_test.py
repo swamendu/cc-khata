@@ -1036,6 +1036,59 @@ def test_the_matrix_bands_are_one_definition():
        "fun customerAggregates(" in src and "fun customersInCell(" in src)
 
 
+def test_the_customer_grid_query_counts_the_right_people():
+    """Runs the query that ships, against a real SQLite database.
+
+    PP-7.2 shipped it with its three parameters bound in the wrong order, so "new this month"
+    was measured against the financial year and every bill fell below "now" - which put the whole
+    book in the lowest spend band. Reading the SQL did not catch that. Executing it does.
+    """
+    import os, sqlite3
+    root = os.path.dirname(os.path.abspath(__file__))
+    src = open(os.path.join(root, "app", "src", "main", "java", "com", "swamendu",
+                            "cckhata", "MainActivity.kt"), encoding="utf-8").read()
+    i = src.index("fun customerAggregates(")
+    a = src.index('"""', i) + 3
+    b = src.index('"""', a)
+    sql = src[a:b]
+
+    day = 86400000
+    now = 1700000000000
+    fy = now - 200 * day
+    month = now - 30 * day
+    sql = sql.replace("$fy", str(fy)).replace("$now", str(now)).replace("$monthStart", str(month))
+    ok("the query binds nothing positionally", "?" not in sql)
+
+    con = sqlite3.connect(":memory:")
+    con.execute("CREATE TABLE customers(phone TEXT PRIMARY KEY, name TEXT, firstMs INTEGER, lastMs INTEGER)")
+    con.execute("CREATE TABLE bills(ms INTEGER, bphone TEXT, total REAL, balance REAL, cancelled INTEGER, quote INTEGER)")
+    # A: 1.5 lakh ten days ago, first bought five days ago
+    con.execute("INSERT INTO customers VALUES('1','A',?,?)", (now - 5 * day, now - 10 * day))
+    con.execute("INSERT INTO bills VALUES(?,?,?,?,0,0)", (now - 10 * day, '1', 150000.0, 0.0))
+    # B: 20 thousand sixty days ago
+    con.execute("INSERT INTO customers VALUES('2','B',?,?)", (now - 400 * day, now - 60 * day))
+    con.execute("INSERT INTO bills VALUES(?,?,?,?,0,0)", (now - 60 * day, '2', 20000.0, 0.0))
+    # C: nothing spent, last seen 500 days ago
+    con.execute("INSERT INTO customers VALUES('3','C',?,?)", (now - 600 * day, now - 500 * day))
+    # D: 60 thousand five days ago, first bought two days ago
+    con.execute("INSERT INTO customers VALUES('4','D',?,?)", (now - 2 * day, now - 5 * day))
+    con.execute("INSERT INTO bills VALUES(?,?,?,?,0,0)", (now - 5 * day, '4', 60000.0, 0.0))
+
+    cells, total, new, repeat, dormant = {}, 0, 0, 0, 0
+    for band, rec, n, rep, nw, dorm, due, owe in con.execute(sql):
+        cells[(band, rec)] = n
+        total += n; repeat += rep; new += nw; dormant += dorm
+
+    check("every customer is counted once", total, 4)
+    check("a lakh and a half, ten days back, is the top left", cells.get((0, 0)), 1)
+    check("sixty thousand is the second band, recent", cells.get((1, 0)), 1)
+    check("twenty thousand, sixty days back", cells.get((3, 1)), 1)
+    check("nothing spent and long gone", cells.get((4, 4)), 1)
+    check("two bought for the first time this month", new, 2)
+    check("nobody has two bills yet", repeat, 0)
+    check("one is dormant", dormant, 1)
+
+
 def test_reset_rebuilds_the_bill_form():
     """A hand-written reset list drifts: nameLocked was never on it, so RESET left the buyer
     locked to a customer whose details it had just erased. This guards the shape of the fix,
@@ -1719,6 +1772,7 @@ def main():
                test_a_finance_line_reads_as_a_sentence,
                test_composables_keep_their_annotation,
                test_the_matrix_bands_are_one_definition,
+               test_the_customer_grid_query_counts_the_right_people,
                test_table_13_adds_up,
                test_cash_limit_section_186,
                test_the_two_mandatory_gates,

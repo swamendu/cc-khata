@@ -4289,26 +4289,32 @@ fun customerAggregates(ctx: Context, now: Long, monthStart: Long): CrmAggregate 
     var total = 0; var newC = 0; var rep = 0; var dorm = 0; var due = 0.0; var owing = 0
     try {
         val fy = fyStartMs()
+        // The three instants are written into the query, not bound. They are Longs computed a
+        // line above, never user input - and a positional bind list is how this shipped with its
+        // parameters in the wrong order: the first ? sits in the outer SELECT, so "new this
+        // month" was measured against the financial year and every bill fell below "now", which
+        // put the whole book in the lowest spend band.
         db(ctx).readableDatabase.rawQuery("""
-            SELECT band, rec, COUNT(*), SUM(nb > 1), SUM(firstMs >= ?), SUM(d > 90), SUM(due), SUM(due > 0.5)
+            SELECT band, rec, COUNT(*), SUM(nb > 1), SUM(isNew), SUM(d > 90), SUM(due), SUM(due > 0.5)
             FROM (
-              SELECT phone, firstMs, nb, due, sf, d,
+              SELECT nb, due, isNew, sf, d,
                 CASE WHEN sf >= 100000 THEN 0 WHEN sf >= 50000 THEN 1 WHEN sf >= 25000 THEN 2
                      WHEN sf >= 10000 THEN 3 ELSE 4 END AS band,
                 CASE WHEN d <= 30 THEN 0 WHEN d <= 90 THEN 1 WHEN d <= 180 THEN 2
                      WHEN d <= 365 THEN 3 ELSE 4 END AS rec
               FROM (
-                SELECT c.phone AS phone, c.firstMs AS firstMs, COUNT(b.ms) AS nb,
+                SELECT c.phone AS phone, COUNT(b.ms) AS nb,
                        IFNULL(SUM(b.balance), 0) AS due,
-                       IFNULL(SUM(CASE WHEN b.ms >= ? THEN b.total ELSE 0 END), 0) AS sf,
-                       (? - IFNULL(MAX(b.ms), c.lastMs)) / 86400000.0 AS d
+                       IFNULL(SUM(CASE WHEN b.ms >= $fy THEN b.total ELSE 0 END), 0) AS sf,
+                       ($now - IFNULL(MAX(b.ms), c.lastMs)) / 86400000.0 AS d,
+                       CASE WHEN c.firstMs >= $monthStart THEN 1 ELSE 0 END AS isNew
                 FROM customers c
                 LEFT JOIN bills b ON b.bphone = c.phone AND IFNULL(b.cancelled,0) = 0 AND IFNULL(b.quote,0) = 0
                 GROUP BY c.phone
               )
             )
             GROUP BY band, rec
-        """.trimIndent(), arrayOf(fy.toString(), now.toString(), monthStart.toString())).use { c ->
+        """.trimIndent(), null).use { c ->
             while (c.moveToNext()) {
                 val band = c.getInt(0); val rec = c.getInt(1); val n = c.getInt(2)
                 if (band in 0..4 && rec in 0..4) grid[band * 5 + rec] = n
@@ -4329,19 +4335,18 @@ fun customersInCell(ctx: Context, band: Int, rec: Int, now: Long, limit: Int = 3
         db(ctx).readableDatabase.rawQuery("""
             SELECT phone, name, nb, sf FROM (
               SELECT c.phone AS phone, IFNULL(c.name,'') AS name, COUNT(b.ms) AS nb,
-                     IFNULL(SUM(CASE WHEN b.ms >= ? THEN b.total ELSE 0 END), 0) AS sf,
-                     (? - IFNULL(MAX(b.ms), c.lastMs)) / 86400000.0 AS d
+                     IFNULL(SUM(CASE WHEN b.ms >= $fy THEN b.total ELSE 0 END), 0) AS sf,
+                     ($now - IFNULL(MAX(b.ms), c.lastMs)) / 86400000.0 AS d
               FROM customers c
               LEFT JOIN bills b ON b.bphone = c.phone AND IFNULL(b.cancelled,0) = 0 AND IFNULL(b.quote,0) = 0
               GROUP BY c.phone
             )
             WHERE CASE WHEN sf >= 100000 THEN 0 WHEN sf >= 50000 THEN 1 WHEN sf >= 25000 THEN 2
-                       WHEN sf >= 10000 THEN 3 ELSE 4 END = ?
+                       WHEN sf >= 10000 THEN 3 ELSE 4 END = $band
               AND CASE WHEN d <= 30 THEN 0 WHEN d <= 90 THEN 1 WHEN d <= 180 THEN 2
-                       WHEN d <= 365 THEN 3 ELSE 4 END = ?
-            ORDER BY sf DESC LIMIT ?
-        """.trimIndent(), arrayOf(fy.toString(), now.toString(),
-            band.toString(), rec.toString(), limit.toString())).use { c ->
+                       WHEN d <= 365 THEN 3 ELSE 4 END = $rec
+            ORDER BY sf DESC LIMIT $limit
+        """.trimIndent(), null).use { c ->
             while (c.moveToNext()) out.add(CellPerson(c.getString(1) ?: "", c.getString(0) ?: "",
                 c.getInt(2), c.getDouble(3)))
         }
