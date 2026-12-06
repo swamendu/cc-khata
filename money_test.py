@@ -1379,6 +1379,57 @@ def test_the_margin_takes_the_distributors_gst_out_of_the_cost():
     ok("the screen shows what goes to the government", "GST to pay for the month" in src)
 
 
+def test_the_profit_recompute_leaves_the_past_alone():
+    """Bills made before PP-8.5 are recomputed once, but a filed month is never rewritten.
+
+    The bills table has a trigger that aborts an update where reported = 1, so the job must
+    select around them - otherwise the whole transaction fails and nothing is fixed.
+    """
+    import os, re, sqlite3
+    root = os.path.dirname(os.path.abspath(__file__))
+    src = open(os.path.join(root, "app", "src", "main", "java", "com", "swamendu",
+                            "cckhata", "MainActivity.kt"), encoding="utf-8").read()
+    i = src.index("fun recomputeStoredProfit(")
+    a = src.index('"SELECT ms,', i)
+    b = src.index(", null)", a)
+    # the statement is built by joining several literals with +
+    sql = "".join(re.findall(r'"((?:[^"\\]|\\.)*)"', src[a:b]))
+
+    con = sqlite3.connect(":memory:")
+    con.execute("CREATE TABLE bills(ms INTEGER, taxable REAL, cogs REAL, lines TEXT, quote INTEGER, reported INTEGER)")
+    con.execute("INSERT INTO bills VALUES(1,1000,800,'[]',0,0)")   # ordinary
+    con.execute("INSERT INTO bills VALUES(2,1000,800,'[]',1,0)")   # a quotation
+    con.execute("INSERT INTO bills VALUES(3,1000,800,'[]',0,1)")   # filed
+    rows = [r[0] for r in con.execute(sql)]
+    ok("an ordinary bill is recomputed", 1 in rows)
+    ok("a quotation is not", 2 not in rows)
+    ok("a filed month is never rewritten", 3 not in rows)
+
+    # the arithmetic: cost split by what each line sold for, then taken without GST
+    def recompute(taxable, cogs, parts):
+        total = sum(p[0] for p in parts)
+        cost_ex = 0.0
+        for amt, rate in parts:
+            share = amt / total if total > 0 else 1.0 / len(parts)
+            cost_ex += cogs * share / (1 + rate / 100.0)
+        return taxable - cost_ex
+
+    # one phone: buy 20,000 incl 18%, sell 22,000 incl 18%
+    one = recompute(18644.07, 20000.0, [(18644.07, 18.0)])
+    check("a single line lands on the true margin", round(one, 2), 1694.92)
+
+    # two lines at different rates: 10,000 at 18% and 5,000 at 28%, 12,000 of cost
+    two = recompute(15000.0, 12000.0, [(10000.0, 18.0), (5000.0, 28.0)])
+    share18 = 12000.0 * (10000.0 / 15000.0) / 1.18
+    share28 = 12000.0 * (5000.0 / 15000.0) / 1.28
+    check("each line's cost is stripped at its own rate", round(two, 2), round(15000.0 - share18 - share28, 2))
+
+    ok("a bill already on the new basis is skipped", "if(parts.isEmpty() || allNew) continue" in src)
+    ok("a bill with no lines is left alone", "if(arr.length() == 0) continue" in src)
+    ok("the update refuses a reported bill too", 'IFNULL(reported,0) = 0", arrayOf(ms.toString())' in src)
+    ok("and a failure does not mark the job done", "return -1" in src and "if(n >= 0)" in src)
+
+
 def test_reset_rebuilds_the_bill_form():
     """A hand-written reset list drifts: nameLocked was never on it, so RESET left the buyer
     locked to a customer whose details it had just erased. This guards the shape of the fix,
@@ -2073,6 +2124,7 @@ def main():
                test_no_escaped_unicode_leaks_onto_a_screen,
                test_credit_notes_reduce_the_return,
                test_the_margin_takes_the_distributors_gst_out_of_the_cost,
+               test_the_profit_recompute_leaves_the_past_alone,
                test_table_13_adds_up,
                test_cash_limit_section_186,
                test_the_two_mandatory_gates,

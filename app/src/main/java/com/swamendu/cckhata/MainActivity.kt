@@ -1922,6 +1922,17 @@ fun MainAppScreen() {
         val msg = withContext(Dispatchers.IO) { autoBackupIfDue(ctx) }
         if(msg != null && msg.startsWith("Automatic backup failed")) android.widget.Toast.makeText(ctx, msg, Toast.LENGTH_LONG).show()
     }
+    // PP-8.5 changed what a bill's profit means. Bills made before it are recomputed once;
+    // a filed month is left alone, and the job is only marked done if it finished.
+    LaunchedEffect(Unit) {
+        if(!prefBool(prefs, "profitBasisExGst", false)) {
+            val n = withContext(Dispatchers.IO) { recomputeStoredProfit(ctx) }
+            if(n >= 0) {
+                prefs.edit().putBoolean("profitBasisExGst", true).apply()
+                if(n > 0) Toast.makeText(ctx, "Profit recalculated on " + n + " bill(s) made before the GST fix. Filed months were left alone.", Toast.LENGTH_LONG).show()
+            }
+        }
+    }
     // one pass that turns "GALAXY A56 5G 12/256" into model + variant
     LaunchedEffect(Unit) {
         val moved = withContext(Dispatchers.IO) { splitVariantsOnce(ctx) }
@@ -9805,6 +9816,60 @@ data class MarginReport(val lines: List<MarginLine> = emptyList(), val bills: In
     val outTax: Double get() = lines.sumOf { it.outTax }
     val inTax: Double get() = lines.sumOf { it.inTax }
     val netGst: Double get() = outTax - inTax
+}
+
+// PP-8.5 changed what a bill's profit means: the cost is now taken without the distributor's
+// GST, because that GST is a credit the shop claims back. Bills saved before it carry the old
+// figure and read as a loss. This recomputes them once, from what the bill already knows.
+//
+// A filed month is frozen by a trigger on the bills table, so reported bills are left exactly
+// as they are - the past is not rewritten. A bill with no line detail is left alone too: there
+// is no rate to take the GST out by, and a guess would be worse than a stale number.
+// Returns the number of bills changed, or -1 if something went wrong, so the caller does not
+// record the job as done.
+fun recomputeStoredProfit(ctx: Context): Int {
+    var updated = 0
+    try {
+        val w = db(ctx).writableDatabase
+        val fixes = mutableListOf<Pair<Long, Double>>()
+        w.rawQuery("SELECT ms, IFNULL(taxable,0), IFNULL(cogs,0), IFNULL(lines,'') FROM bills " +
+            "WHERE IFNULL(quote,0) = 0 AND IFNULL(reported,0) = 0", null).use { c ->
+            while(c.moveToNext()) {
+                val ms = c.getLong(0); val taxable = c.getDouble(1); val cogs = c.getDouble(2)
+                val arr = try { org.json.JSONArray(c.getString(3) ?: "[]") } catch(e: Exception) { org.json.JSONArray() }
+                if(arr.length() == 0) continue
+                var allNew = true
+                val parts = mutableListOf<Pair<Double, Double>>()   // taxable, rate
+                var sum = 0.0
+                for(i in 0 until arr.length()) {
+                    val o = arr.optJSONObject(i) ?: continue
+                    if(!o.has("costExGst")) allNew = false
+                    val rate = o.optDouble("taxRate", 18.0).coerceIn(0.0, 100.0)
+                    val amt = o.optDouble("taxable", 0.0)
+                    parts.add(amt to rate); sum += amt
+                }
+                if(parts.isEmpty() || allNew) continue
+                // the bill's cost, split across its lines by what each sold for, then taken
+                // without GST at that line's rate
+                var costEx = 0.0
+                for((amt, rate) in parts) {
+                    val share = if(sum > 0) amt / sum else 1.0 / parts.size
+                    costEx += cogs * share / (1.0 + rate / 100.0)
+                }
+                fixes.add(ms to (taxable - costEx))
+            }
+        }
+        if(fixes.isEmpty()) return 0
+        w.beginTransaction()
+        try {
+            for((ms, p) in fixes) {
+                val cv = android.content.ContentValues(); cv.put("profit", p)
+                updated += w.update("bills", cv, "ms = ? AND IFNULL(reported,0) = 0", arrayOf(ms.toString()))
+            }
+            w.setTransactionSuccessful()
+        } finally { w.endTransaction() }
+    } catch(e: Exception) { noteLoadError("profit recompute", e); return -1 }
+    return updated
 }
 
 fun loadMargin(ctx: Context, fromMs: Long, toMs: Long): MarginReport {

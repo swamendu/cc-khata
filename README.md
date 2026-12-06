@@ -60,7 +60,8 @@ PenKhata's memory phase and "PP-0.2" always means a port step.
 | | PP-8.2 | A trade-in no longer shrinks a sale; B2C large on the invoice value | done — `b29` |
 | | PP-8.3 | A literal \u20b9 on screen | done — `b29` |
 | | PP-8.4 | Credit notes netted into GSTR-1 and Reports | done — `b30` |
-| | PP-8.5 | The distributor's GST taken out of the cost, so margin is real and the ITC is shown | **current** |
+| | PP-8.5 | The distributor's GST taken out of the cost, so margin is real and the ITC is shown | done — `b31` |
+| | PP-8.6 | Bills made before PP-8.5 recomputed once, filed months untouched | **current** |
 | | PP-5.2 | A–Z jump strip, matrix money toggle and a due-by-age grid | pending |
 | PP-1 Platform | PP-1.1 | Edge-to-edge insets on every screen | pending |
 | | PP-1.2 | Predictive back | pending |
