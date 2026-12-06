@@ -280,7 +280,13 @@ fun billGateProblems(taxable: Double, total: Double, buyerName: String, buyerAdd
 // bill for a new battery is a separate purchase with its own credit, so it is not part of this.
 data class TradeIn(val id: Long, val imei: String, val model: String, val buyback: Double,
                    val sellerName: String, val sellerPhone: String, val condition: String,
-                   val declaration: Boolean, val ms: Long, val resaleMs: Long, val resalePrice: Double)
+                   val declaration: Boolean, val ms: Long, val resaleMs: Long, val resalePrice: Double,
+                   // which second-hand vendor will take it, and what they say it is worth. Both
+                   // optional: a phone can sit in the drawer for days before a vendor prices it.
+                   val vendorId: Long = 0, val vendorRate: Double = 0.0)
+
+data class Vendor(val id: Long, val name: String, val phone: String, val note: String,
+                  val active: Boolean = true)
 
 // Returns the taxable margin and the tax on it. Both zero when the phone sold at or below cost.
 fun marginTax(saleInclusive: Double, buybackInclusive: Double, ratePct: Double = 18.0): Pair<Double, Double> {
@@ -4899,6 +4905,12 @@ fun BillForm(isQuote: Boolean, onNewBill: () -> Unit) {
     var tiModel by remember { mutableStateOf("") }
     var tiSeller by remember { mutableStateOf("") }
     var tiPhone by remember { mutableStateOf("") }
+    var tiVendorId by remember { mutableStateOf(0L) }
+    var tiVendorRate by remember { mutableStateOf("") }
+    var tiVendorMenu by remember { mutableStateOf(false) }
+    val tiVendors by produceState(initialValue = emptyList<Vendor>(), showTradeIn) {
+        value = withContext(Dispatchers.IO) { loadVendors(ctx) }
+    }
     var tiCond by remember { mutableStateOf("Used") }
     var tiDecl by remember { mutableStateOf(false) }
     var tiMsg by remember { mutableStateOf("") }
@@ -5025,6 +5037,30 @@ fun BillForm(isQuote: Boolean, onNewBill: () -> Unit) {
             OutlinedTextField(tiPhone, { tiPhone = it.filter { ch -> ch.isDigit() }.take(10) }, label={Text("Their phone number")},
                 modifier=Modifier.fillMaxWidth(), singleLine = true,
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone))
+            // which vendor will take it, and what they say it is worth. Both optional: a phone
+            // can sit in the drawer for days before a vendor prices it.
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.weight(1f)) {
+                    OutlinedButton(onClick = { tiVendorMenu = true },
+                        modifier = Modifier.fillMaxWidth().testTag("tiVendor")) {
+                        Text((tiVendors.firstOrNull { it.id == tiVendorId }?.name ?: "Vendor - not decided") + "  \u25be",
+                            fontSize = 11.sp, maxLines = 1)
+                    }
+                    DropdownMenu(expanded = tiVendorMenu, onDismissRequest = { tiVendorMenu = false },
+                        modifier = Modifier.heightIn(max = 320.dp).widthIn(min = 220.dp)) {
+                        DropdownMenuItem(text = { Text("Not decided yet", fontSize = 13.sp) },
+                            onClick = { tiVendorId = 0; tiVendorMenu = false })
+                        tiVendors.forEach { v ->
+                            DropdownMenuItem(text = { Text(v.name, fontSize = 13.sp) },
+                                onClick = { tiVendorId = v.id; tiVendorMenu = false })
+                        }
+                    }
+                }
+                Spacer(Modifier.width(5.dp))
+                OutlinedTextField(tiVendorRate, { tiVendorRate = it.filter { ch -> ch.isDigit() || ch == '.' } },
+                    label={Text("Vendor's rate \u20b9")}, modifier=Modifier.weight(1f), singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
+            }
             Text("Condition", fontSize = 11.sp, color = Color.Gray, modifier = Modifier.padding(top = 6.dp))
             Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())) {
                 listOf("Used", "Working", "Faulty", "Dead").forEach { cnd ->
@@ -5051,11 +5087,12 @@ fun BillForm(isQuote: Boolean, onNewBill: () -> Unit) {
                 scope.launch {
                     withContext(Dispatchers.IO) {
                         saveTradeIn(ctx, TradeIn(0, tiImei, tiModel, exchange.toDoubleOrNull() ?: 0.0,
-                            tiSeller, tiPhone, tiCond, tiDecl, System.currentTimeMillis(), 0, 0.0))
+                            tiSeller, tiPhone, tiCond, tiDecl, System.currentTimeMillis(), 0, 0.0,
+                            tiVendorId, tiVendorRate.toDoubleOrNull() ?: 0.0))
                     }
                     tiMsg = "Trade-in recorded and stocked as second-hand: " + tiModel + " for \u20b9" + inr(exchange.toDoubleOrNull() ?: 0.0)
                     // cleared, so the next exchange starts from that customer and not the last one
-                    tiImei = ""; tiModel = ""; tiSeller = ""; tiPhone = ""
+                    tiImei = ""; tiModel = ""; tiSeller = ""; tiPhone = ""; tiVendorId = 0; tiVendorRate = ""
                     showTradeIn = false
                 }
             }
@@ -6277,6 +6314,12 @@ fun StockMasterScreen(onDone: () -> Unit) {
     val scope = rememberCoroutineScope()
     var reload by remember { mutableStateOf(0) }
     var tab by rememberSaveable { mutableStateOf("models") }
+    var venQ by rememberSaveable { mutableStateOf("") }
+    var venName by remember { mutableStateOf("") }
+    var venPhone by remember { mutableStateOf("") }
+    val vendors by produceState(initialValue = emptyList<Vendor>(), reload) {
+        value = withContext(Dispatchers.IO) { loadVendors(ctx) }
+    }
 
     // search-first: nothing is listed until you ask, because there may be thousands
     var q by rememberSaveable { mutableStateOf("") }
@@ -6423,7 +6466,7 @@ fun StockMasterScreen(onDone: () -> Unit) {
             TextButton(onClick = { onDone() }) { Text("BACK") }
         }
         Row(Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
-            listOf("models" to "Models", "brands" to "Brands", "distributors" to "Distributors").forEach { (id, label) ->
+            listOf("models" to "Models", "brands" to "Brands", "distributors" to "Distributors", "vendors" to "Vendors").forEach { (id, label) ->
                 Button(onClick = { tab = id }, modifier = Modifier.weight(1f).padding(horizontal = 2.dp),
                     colors = ButtonDefaults.buttonColors(containerColor = if(tab == id) Color(0xFF2E7D32) else Color.LightGray)) {
                     Text(label, fontSize = 11.sp, maxLines = 1, color = if(tab == id) Color.White else Color.Black)
@@ -6681,6 +6724,47 @@ fun StockMasterScreen(onDone: () -> Unit) {
             }}
         }
 
+        if(tab == "vendors") {
+            Card(Modifier.padding(vertical = 4.dp)) { Column(Modifier.padding(12.dp)) {
+                Text("Second-hand vendors (" + vendors.size + ")", fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                Text("They price and collect the phones you take in trade. Not distributors - they supply no new stock.",
+                    fontSize = 10.sp, color = Color.Gray)
+                Row(Modifier.fillMaxWidth().padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    OutlinedTextField(venName, { venName = it }, label={Text("Name")},
+                        modifier=Modifier.weight(1f), singleLine = true)
+                    Spacer(Modifier.width(5.dp))
+                    OutlinedTextField(venPhone, { venPhone = it.filter { ch -> ch.isDigit() }.take(10) },
+                        label={Text("Phone")}, modifier=Modifier.weight(1f), singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone))
+                }
+                Button(onClick = {
+                    if(venName.isBlank()) Toast.makeText(ctx, "A vendor needs a name", Toast.LENGTH_SHORT).show()
+                    else scope.launch {
+                        withContext(Dispatchers.IO) { saveVendor(ctx, Vendor(0, venName, venPhone, "")) }
+                        venName = ""; venPhone = ""; reload++
+                    }
+                }, modifier = Modifier.fillMaxWidth().padding(top = 4.dp)) { Text("ADD VENDOR", fontSize = 11.sp) }
+                if(vendors.isEmpty()) {
+                    Text("No vendors yet. Add the dealer who takes your traded-in phones.",
+                        fontSize = 11.sp, color = Color.Gray, modifier = Modifier.padding(top = 6.dp))
+                } else {
+                    OutlinedTextField(venQ, { venQ = it }, label={Text("Search vendor")},
+                        modifier=Modifier.fillMaxWidth().padding(top = 6.dp))
+                    vendors.filter { venQ.isBlank() || it.name.contains(venQ.trim(), true) || it.phone.contains(venQ.trim()) }
+                        .forEach { v ->
+                        Row(Modifier.fillMaxWidth().padding(vertical = 3.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Column(Modifier.weight(1f)) {
+                                Text(v.name, fontSize = 13.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+                                Text(v.phone.ifBlank { "no phone" }, fontSize = 11.sp, color = Color.Gray)
+                            }
+                            Text("\u00d7", fontSize = 14.sp, color = Color.Red, modifier = Modifier.clickable {
+                                scope.launch { withContext(Dispatchers.IO) { deleteVendor(ctx, v.id) }; reload++ }
+                            }.padding(horizontal = 6.dp))
+                        }
+                    }
+                }
+            }}
+        }
         if(tab == "distributors") {
             Card(Modifier.padding(vertical = 4.dp)) { Column(Modifier.padding(12.dp)) {
                 Text("Distributors (" + dists.size + ")", fontWeight = FontWeight.Bold, fontSize = 13.sp)
@@ -9086,6 +9170,10 @@ val BACKUP_TABLES: List<Pair<String, List<String>>> = listOf(
         "dp","mop","cashPrice","cardPrice","financePrice"),
     "products" to listOf("id","brand","category","model","hsn","gstRate","mrp","warrantyMonths","serialised"),
     "distributors" to listOf("id","name","gstin","phone","address","creditLimit","creditDays","brands","active"),
+    // the purchase documents behind every margin-scheme claim, which a backup never carried
+    "trade_ins" to listOf("id","imei","model","buyback","sellerName","sellerPhone","condition",
+        "declaration","ms","resaleMs","resalePrice","vendorId","vendorRate","note"),
+    "vendors" to listOf("id","name","phone","note","active"),
     "dist_brands" to listOf("distributor","brand","categories"),
     "meta" to listOf("k","v"),
     "grn" to listOf("id","no","distributor","brand","date","docType","paperTotal","taxable","gst","total",
@@ -10074,6 +10162,7 @@ fun saveTradeIn(ctx: Context, t: TradeIn): Long = try {
     cv.put("imei", t.imei.trim()); cv.put("model", t.model.trim()); cv.put("buyback", t.buyback)
     cv.put("sellerName", t.sellerName.trim()); cv.put("sellerPhone", t.sellerPhone.trim())
     cv.put("condition", t.condition); cv.put("declaration", if(t.declaration) 1 else 0)
+    cv.put("vendorId", t.vendorId); cv.put("vendorRate", t.vendorRate)
     cv.put("ms", ms)
     w.insertWithOnConflict("trade_ins", null, cv, android.database.sqlite.SQLiteDatabase.CONFLICT_REPLACE)
 
@@ -10106,16 +10195,44 @@ fun tradeInBuyback(ctx: Context, imei: String): Double {
     } catch(e: Exception) { 0.0 }
 }
 
+fun loadVendors(ctx: Context): List<Vendor> {
+    val out = mutableListOf<Vendor>()
+    try {
+        db(ctx).readableDatabase.rawQuery(
+            "SELECT id,IFNULL(name,''),IFNULL(phone,''),IFNULL(note,''),IFNULL(active,1) FROM vendors ORDER BY name COLLATE NOCASE",
+            null).use { c ->
+            while(c.moveToNext()) out.add(Vendor(c.getLong(0), c.getString(1) ?: "", c.getString(2) ?: "",
+                c.getString(3) ?: "", c.getInt(4) != 0))
+        }
+    } catch(e: Exception) { noteLoadError("vendors", e) }
+    return out
+}
+
+fun saveVendor(ctx: Context, v: Vendor): Long = try {
+    val cv = android.content.ContentValues()
+    cv.put("name", v.name.trim()); cv.put("phone", v.phone.trim()); cv.put("note", v.note.trim())
+    cv.put("active", if(v.active) 1 else 0)
+    if(v.id > 0) { db(ctx).writableDatabase.update("vendors", cv, "id = ?", arrayOf(v.id.toString())); v.id }
+    else db(ctx).writableDatabase.insert("vendors", null, cv)
+} catch(e: Exception) { noteLoadError("vendor save", e); -1L }
+
+fun deleteVendor(ctx: Context, id: Long) {
+    try { db(ctx).writableDatabase.delete("vendors", "id = ?", arrayOf(id.toString())) }
+    catch(e: Exception) { noteLoadError("vendor delete", e) }
+}
+
 fun loadTradeIns(ctx: Context): List<TradeIn> {
     val out = mutableListOf<TradeIn>()
     try {
         db(ctx).readableDatabase.rawQuery(
             "SELECT id,IFNULL(imei,''),IFNULL(model,''),IFNULL(buyback,0),IFNULL(sellerName,''),IFNULL(sellerPhone,'')," +
-            "IFNULL(condition,''),IFNULL(declaration,0),IFNULL(ms,0),IFNULL(resaleMs,0),IFNULL(resalePrice,0) " +
+            "IFNULL(condition,''),IFNULL(declaration,0),IFNULL(ms,0),IFNULL(resaleMs,0),IFNULL(resalePrice,0)," +
+            "IFNULL(vendorId,0),IFNULL(vendorRate,0) " +
             "FROM trade_ins ORDER BY ms DESC", null).use { c ->
             while(c.moveToNext()) out.add(TradeIn(c.getLong(0), c.getString(1) ?: "", c.getString(2) ?: "",
                 c.getDouble(3), c.getString(4) ?: "", c.getString(5) ?: "", c.getString(6) ?: "",
-                c.getInt(7) != 0, c.getLong(8), c.getLong(9), c.getDouble(10)))
+                c.getInt(7) != 0, c.getLong(8), c.getLong(9), c.getDouble(10),
+                c.getLong(11), c.getDouble(12)))
         }
     } catch(e: Exception) { noteLoadError("trade-ins", e) }
     return out
@@ -11296,11 +11413,19 @@ class PenDb(ctx: Context) : android.database.sqlite.SQLiteOpenHelper(ctx, "penkh
                 validFrom INTEGER DEFAULT 0, validTo INTEGER DEFAULT 0, note TEXT DEFAULT '')""")
             safeExec(db, "CREATE INDEX IF NOT EXISTS idx_hsn_rate ON hsn_tax_rates(hsn, validFrom)")
             // the purchase document behind a margin-scheme claim: without it the claim does not hold
+            // Second-hand vendors are not distributors: they price and collect the handsets the
+            // shop takes in trade, and they never supply new stock.
+            safeExec(db, """CREATE TABLE IF NOT EXISTS vendors(
+                id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT DEFAULT '', phone TEXT DEFAULT '',
+                note TEXT DEFAULT '', active INTEGER DEFAULT 1)""")
             safeExec(db, """CREATE TABLE IF NOT EXISTS trade_ins(
                 id INTEGER PRIMARY KEY AUTOINCREMENT, imei TEXT, model TEXT, buyback REAL DEFAULT 0,
                 sellerName TEXT DEFAULT '', sellerPhone TEXT DEFAULT '', condition TEXT DEFAULT '',
                 declaration INTEGER DEFAULT 0, ms INTEGER DEFAULT 0, resaleMs INTEGER DEFAULT 0,
-                resalePrice REAL DEFAULT 0, note TEXT DEFAULT '')""")
+                resalePrice REAL DEFAULT 0, vendorId INTEGER DEFAULT 0, vendorRate REAL DEFAULT 0,
+                note TEXT DEFAULT '')""")
+            // a phone already in the drawer from an older build has no vendor columns
+            healColumns(db, "trade_ins", listOf("vendorId" to "INTEGER DEFAULT 0", "vendorRate" to "REAL DEFAULT 0"))
             safeExec(db, "CREATE INDEX IF NOT EXISTS idx_trade_imei ON trade_ins(imei)")
             safeExec(db, """CREATE TABLE IF NOT EXISTS credit_notes(
                 id INTEGER PRIMARY KEY AUTOINCREMENT, cnNo TEXT DEFAULT '', billInv TEXT DEFAULT '',
