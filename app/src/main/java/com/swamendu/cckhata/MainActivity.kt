@@ -3270,7 +3270,7 @@ fun MarginScreen() {
         }
 
         Row(Modifier.fillMaxWidth()) {
-            CrmTile("Sales", "\u20b9" + inr(report.sales), Color(0xFF1A1A1A), Modifier.weight(1f))
+            CrmTile("Sales (ex-GST)", "\u20b9" + inr(report.sales), Color(0xFF1A1A1A), Modifier.weight(1f))
             Spacer(Modifier.width(6.dp))
             CrmTile("Gross margin", "\u20b9" + inr(report.gross), Color(0xFF1565C0), Modifier.weight(1f))
         }
@@ -3291,7 +3291,7 @@ fun MarginScreen() {
                         fontSize = if(bold) 12.sp else 10.sp, fontWeight = if(bold) FontWeight.Bold else FontWeight.Normal, color = col)
                 }
             }
-            row("Sales", report.sales, false, Color(0xFF1A1A1A))
+            row("Sales (before GST)", report.sales, false, Color(0xFF1A1A1A))
             row("Cost of goods", -report.cogs, false, Color(0xFF1A1A1A))
             row("Gross margin", report.gross, true, Color(0xFF1565C0))
             if(report.scheme > 0.5) row("Scheme earned from brands", report.scheme, false, Color(0xFF1A1A1A))
@@ -3301,6 +3301,10 @@ fun MarginScreen() {
             row("True margin", report.net, true, if(report.net < 0) Color.Red else Color(0xFF2E7D32))
             if(report.sales > 0) Text("That is " + String.format("%.1f", report.net * 100.0 / report.sales) + "% of sales.",
                 fontSize = 11.sp, color = Color.Gray)
+            // the same figure the bill stores as its profit, so the two can be checked against each other
+            Text("Sales are before GST and after every discount - GST collected is not margin. " +
+                 "Each bill's own profit uses the same figure.",
+                fontSize = 9.sp, color = Color.Gray, modifier = Modifier.padding(top = 2.dp))
         }}
 
         if(straddle.isNotEmpty()) Card(Modifier.fillMaxWidth().padding(top = 8.dp)) { Column(Modifier.padding(10.dp)) {
@@ -3336,7 +3340,7 @@ fun MarginScreen() {
                  "Imported history has no purchase price - set it on the stock, or read this report only for bills made here.",
                 fontSize = 11.sp, color = Color(0xFFB26A00))
         }}
-        if(report.awaiting > 0.5) Text("\\u20b9" + inr(report.awaiting) + " still awaited from lenders - not counted as margin yet.",
+        if(report.awaiting > 0.5) Text("\u20b9" + inr(report.awaiting) + " still awaited from lenders - not counted as margin yet.",
             fontSize = 11.sp, color = Color.Gray, modifier = Modifier.padding(top = 6.dp))
 
         Text("BY BRAND", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = Color(0xFF465046), modifier = Modifier.padding(top = 12.dp))
@@ -8221,7 +8225,8 @@ fun monthlySales(ctx: Context, months: Int): List<Pair<String, Double>> {
     }
     val monthInv = invoices.filter { it.whenMs in startMs until endMs }.sortedBy { it.whenMs }
     val monthExp = expenses.filter { it.ms in startMs until endMs }
-    val grossSales = monthInv.sumOf { it.total }
+    // before any exchange: a trade-in lowers what the customer pays, not what was sold
+    val grossSales = monthInv.sumOf { it.taxable + it.cgst + it.sgst + it.igst }
     val taxable = monthInv.sumOf { it.taxable }
     val cgst = monthInv.sumOf { it.cgst }
     val sgst = monthInv.sumOf { it.sgst }
@@ -9792,7 +9797,7 @@ fun loadMargin(ctx: Context, fromMs: Long, toMs: Long): MarginReport {
             }
         } } catch(e: Exception) { noteLoadError("margin finance", e) }
         db(ctx).readableDatabase.rawQuery(
-            "SELECT ms, IFNULL(total,0), IFNULL(cogs,0), IFNULL(lines,''), IFNULL(inv,''), IFNULL(date,'') FROM bills " +
+            "SELECT ms, IFNULL(taxable,0), IFNULL(cogs,0), IFNULL(lines,''), IFNULL(inv,''), IFNULL(date,'') FROM bills " +
             "WHERE ms >= ? AND ms < ? AND IFNULL(quote,0) = 0 AND IFNULL(cancelled,0) = 0",
             arrayOf(fromMs.toString(), toMs.toString())).use { c ->
             while(c.moveToNext()) {
@@ -9804,7 +9809,13 @@ fun loadMargin(ctx: Context, fromMs: Long, toMs: Long): MarginReport {
                 var sum = 0.0
                 for(i in 0 until arr.length()) {
                     val o = arr.optJSONObject(i) ?: continue
-                    val amt = o.optDouble("qty", 1.0) * o.optDouble("rate", 0.0)
+                    // The line's own taxable value: after the line discount, already scaled by the
+                    // bill discount, and before GST. This is the figure the bill stores as taxable,
+                    // so the margin report and the bill's own profit cannot disagree - and GST,
+                    // which belongs to the government, is not counted as margin.
+                    val rate = o.optDouble("taxRate", 18.0).coerceIn(0.0, 100.0)
+                    val amt = if(o.has("taxable")) o.optDouble("taxable", 0.0)
+                              else o.optDouble("qty", 1.0) * o.optDouble("rate", 0.0) / (1.0 + rate / 100.0)
                     val brand = o.optString("brand").ifBlank { "OTHER" }.uppercase(Locale.ENGLISH)
                     lines.add(Triple(brand, amt, 0.0)); sum += amt
                 }
@@ -9823,8 +9834,10 @@ fun loadMargin(ctx: Context, fromMs: Long, toMs: Long): MarginReport {
                         amt - cogs * share + sch.first * share - sch.second * share - sub * share))
                 }
                 if(lines.isEmpty()) {
+                    // no lines to read: fall back to the bill's own taxable figure, never its
+                    // total, which carries the GST and is net of any exchange
                     val row = perBrand.getOrPut("OTHER") { mutableListOf(0.0, 0.0, 0.0, 0.0, 0.0) }
-                    row[0] += total; row[1] += cogs; row[2] += sch.first; row[3] += sch.second; row[4] += sub
+                    row[0] += taxable; row[1] += cogs; row[2] += sch.first; row[3] += sch.second; row[4] += sub
                 }
             }
         }
@@ -10743,7 +10756,11 @@ fun loadSkuPrices(ctx: Context): List<Pair<String, DoubleArray>> {
 // the totals: B2B invoice-wise, B2C split by size and by rate, and an HSN summary.
 data class Gstr1Bill(val inv: String, val day: String, val buyer: String, val gstin: String, val state: String,
                      val taxable: Double, val cgst: Double, val sgst: Double, val igst: Double, val total: Double,
-                     val interState: Boolean)
+                     val interState: Boolean) {
+    // The invoice value is what was supplied. total is net of any exchange, so it is what the
+    // customer paid - the 2.5 lakh line is drawn on the invoice, not on the balance.
+    val invoiceValue: Double get() = taxable + cgst + sgst + igst
+}
 
 data class Gstr1(val b2b: List<Gstr1Bill> = emptyList(), val b2cLarge: List<Gstr1Bill> = emptyList(),
                  val b2cSmall: List<Gstr1Bill> = emptyList(), val cancelled: Int = 0,
@@ -10777,7 +10794,7 @@ fun loadGstr1(ctx: Context, fromMs: Long, toMs: Long): Gstr1 {
                     c.getDouble(8), c.getDouble(9), c.getInt(10) != 0)
                 when {
                     b.gstin.isNotBlank() -> b2b.add(b)
-                    b.interState && b.total > B2C_LARGE_LIMIT -> large.add(b)
+                    b.interState && b.invoiceValue > B2C_LARGE_LIMIT -> large.add(b)
                     else -> small.add(b)
                 }
                 // table 12: HSN-wise quantity, taxable value and tax

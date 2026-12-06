@@ -55,7 +55,11 @@ PenKhata's memory phase and "PP-0.2" always means a port step.
 | | PP-5.2 | Matrix shows money as well as counts | **current** |
 | | PP-5.3 | Search by IMEI or model finds who bought it | **current** |
 | | PP-5.4 | The A–Z jump strip down the right edge | done — `1.0.0-PP5.4` |
-| PP-3 HSN rates | PP-3.2.1 | The import run against a real published schedule: multi-code rows and CGST columns | **current** |
+| PP-3 HSN rates | PP-3.2.1 | The import run against a real published schedule | done — `b28` |
+| PP-8 The three money screens | PP-8.1 | Margin counted GST as profit and ignored discounts | done — `b29` |
+| | PP-8.2 | A trade-in no longer shrinks a sale; B2C large on the invoice value | done — `b29` |
+| | PP-8.3 | A literal \u20b9 on screen | done — `b29` |
+| | PP-8.4 | Credit notes netted into GSTR-1 and Reports | **next** |
 | | PP-5.2 | A–Z jump strip, matrix money toggle and a due-by-age grid | pending |
 | PP-1 Platform | PP-1.1 | Edge-to-edge insets on every screen | pending |
 | | PP-1.2 | Predictive back | pending |

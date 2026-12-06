@@ -1230,6 +1230,75 @@ def test_the_version_never_looks_older_than_the_last_build():
     ok("the two cannot drift apart", "-b" + str(code) + "-" in name)
 
 
+def test_the_margin_reads_what_the_bill_stored():
+    """The margin report must tie to the invoice, not recompute it its own way.
+
+    It used to take qty x rate - the tax-inclusive price, before any discount. On a 20,000
+    phone at 18% with a 16,000 cost that reported 4,000 of margin where the bill stored 949.15:
+    the output GST, which belongs to the government, was counted as profit.
+    """
+    rate, gst, cost, disc = 20000.0, 18.0, 16000.0, 0.0
+    net = rate * (1 - disc / 100)
+    taxable = net / (1 + gst / 100)
+    bill_profit = taxable - cost
+    old_margin = rate - cost
+    check("the bill's own profit is ex-GST", round(bill_profit, 2), 949.15)
+    check("what the screen used to say", old_margin, 4000.0)
+    ok("they were never the same number", abs(old_margin - bill_profit) > 3000)
+
+    # and with a discount the gap widens by the discount itself
+    disc = 5.0
+    net = rate * (1 - disc / 100)
+    taxable_d = net / (1 + gst / 100)
+    check("a 5% discount moves the bill's profit", round(taxable_d - cost, 2), 101.69)
+    check("while the old screen never moved", old_margin, 4000.0)
+    check("the discount is the difference", round(rate - net, 2), 1000.0)
+
+    import os, re
+    root = os.path.dirname(os.path.abspath(__file__))
+    src = open(os.path.join(root, "app", "src", "main", "java", "com", "swamendu",
+                            "cckhata", "MainActivity.kt"), encoding="utf-8").read()
+    ok("the margin reads the line's taxable value", 'if(o.has("taxable")) o.optDouble("taxable", 0.0)' in src)
+    ok("and never multiplies qty by the tax-inclusive rate",
+       'val amt = o.optDouble("qty", 1.0) * o.optDouble("rate", 0.0)' not in src)
+    ok("a bill with no lines falls back to taxable, not total",
+       "row[0] += taxable" in src)
+    ok("the screen says which side of GST it is on", "Sales (ex-GST)" in src)
+
+
+def test_a_trade_in_does_not_shrink_a_sale():
+    """A bill's total is net of the exchange. That is what the customer paid, not what was sold.
+
+    The 2.5 lakh line for B2C large is drawn on the invoice value, so classifying on total put a
+    2.6 lakh inter-state bill with a 20,000 trade-in into B2C small - the wrong table.
+    """
+    taxable, tax, exchange = 220339.0, 39661.0, 20000.0
+    total = taxable + tax - exchange
+    invoice_value = taxable + tax
+    check("the invoice value is the supply", round(invoice_value, 2), 260000.0)
+    check("the stored total is after the trade-in", round(total, 2), 240000.0)
+    ok("classifying on total gets it wrong", total <= 250000 < invoice_value)
+
+    import os
+    root = os.path.dirname(os.path.abspath(__file__))
+    src = open(os.path.join(root, "app", "src", "main", "java", "com", "swamendu",
+                            "cckhata", "MainActivity.kt"), encoding="utf-8").read()
+    ok("B2C large uses the invoice value", "b.interState && b.invoiceValue > B2C_LARGE_LIMIT" in src)
+    ok("and the reports screen does too",
+       "monthInv.sumOf { it.taxable + it.cgst + it.sgst + it.igst }" in src)
+    ok("the invoice value is the four tax columns added", "taxable + cgst + sgst + igst" in src)
+
+
+def test_no_escaped_unicode_leaks_onto_a_screen():
+    """A doubled backslash prints the characters \u20b9 instead of the rupee sign."""
+    import os, re
+    root = os.path.dirname(os.path.abspath(__file__))
+    src = open(os.path.join(root, "app", "src", "main", "java", "com", "swamendu",
+                            "cckhata", "MainActivity.kt"), encoding="utf-8").read()
+    bad = re.findall(r"\\\\u[0-9a-fA-F]{4}", src)
+    ok("no literal backslash-u in a Kotlin string (found " + str(len(bad)) + ")", len(bad) == 0)
+
+
 def test_reset_rebuilds_the_bill_form():
     """A hand-written reset list drifts: nameLocked was never on it, so RESET left the buyer
     locked to a customer whose details it had just erased. This guards the shape of the fix,
@@ -1919,6 +1988,9 @@ def main():
                test_the_letter_strip_points_at_the_right_rows,
                test_hsn_codes_in_one_cell,
                test_the_version_never_looks_older_than_the_last_build,
+               test_the_margin_reads_what_the_bill_stored,
+               test_a_trade_in_does_not_shrink_a_sale,
+               test_no_escaped_unicode_leaks_onto_a_screen,
                test_table_13_adds_up,
                test_cash_limit_section_186,
                test_the_two_mandatory_gates,
