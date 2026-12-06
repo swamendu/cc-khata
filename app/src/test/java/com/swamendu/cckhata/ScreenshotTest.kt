@@ -157,8 +157,10 @@ class ScreenshotTest {
         }
         compose.waitForIdle()
         compose.onNodeWithTag("buyerName").performTextInput("SANDHYARANI SAMAL")
-        compose.onNodeWithTag("buyerPhone").performTextInput("9776124931")
+        // the pincode before the phone: a known phone number locks the customer's fields,
+        // which is the app behaving correctly, not a bug
         compose.onNodeWithTag("buyerPincode").performTextInput("753004")
+        compose.onNodeWithTag("buyerPhone").performTextInput("9776124931")
         // the RECORD TRADE-IN button only exists once an exchange amount is entered
         compose.onNodeWithTag("billExchange").performScrollTo().performTextInput("3000")
         compose.waitForIdle()
