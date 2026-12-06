@@ -159,6 +159,8 @@ class ScreenshotTest {
         compose.onNodeWithTag("buyerName").performTextInput("SANDHYARANI SAMAL")
         compose.onNodeWithTag("buyerPhone").performTextInput("9776124931")
         compose.onNodeWithTag("buyerPincode").performTextInput("753004")
+        // the RECORD TRADE-IN button only exists once an exchange amount is entered
+        compose.onNodeWithTag("billExchange").performScrollTo().performTextInput("3000")
         compose.waitForIdle()
         compose.onNodeWithTag("recordTradeIn").performScrollTo().performClick()
         compose.waitForIdle()
