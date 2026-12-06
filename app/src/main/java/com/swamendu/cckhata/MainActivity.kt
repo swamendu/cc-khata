@@ -6101,7 +6101,26 @@ fun <T> loadState(initial: T, key1: Any?, key2: Any? = null, loader: suspend () 
                 Text("Total receivable")
                 Text("\u20b9${fmt(outstanding)}", fontWeight = FontWeight.Bold, color = if(outstanding > 0.004) Color.Red else Color(0xFF2E7D32))
             }
-            Text("Manual khata plus unpaid balances on bills", fontSize = 12.sp)
+            Text("Manual khata entries, plus any bill that was not paid in full", fontSize = 12.sp)
+        }}
+        // A shop that sells for cash should not be carrying receivables. A bill with a balance is
+        // usually a part payment or a finance bill the lender has not covered yet - both worth a
+        // look, so they are named here rather than left to be discovered in the accounts.
+        val openBills = invoices.filter { it.balance > 0.004 }
+        if(openBills.isNotEmpty()) Card(Modifier.padding(bottom = 8.dp)) { Column(Modifier.padding(14.dp)) {
+            Text("\u26a0 " + openBills.size + " bill(s) still show money owed - \u20b9" + fmt(openBills.sumOf { it.balance }),
+                fontSize = 12.sp, fontWeight = FontWeight.Bold, color = Color(0xFFB26A00))
+            Text("Bills are expected to be paid in full at the counter. A balance here is usually a part payment, " +
+                 "or a finance bill the lender has not covered yet.",
+                fontSize = 10.sp, color = Color.Gray)
+            openBills.sortedByDescending { it.whenMs }.take(6).forEach { b ->
+                Row(Modifier.fillMaxWidth().padding(top = 4.dp), Arrangement.SpaceBetween) {
+                    Text(b.inv + "  \u00b7  " + (b.buyer.ifBlank { "walk-in" }), fontSize = 10.sp, maxLines = 1,
+                        modifier = Modifier.weight(1f))
+                    Text("\u20b9" + fmt(b.balance), fontSize = 10.sp, fontWeight = FontWeight.Bold, color = Color(0xFFB26A00))
+                }
+            }
+            if(openBills.size > 6) Text("and " + (openBills.size - 6) + " more", fontSize = 10.sp, color = Color.Gray)
         }}
         Row(Modifier.fillMaxWidth().padding(top = 6.dp)) {
             listOf("accounts" to "Accounts", "matrix" to "Matrix", "daybook" to "Day book").forEach { (id, label) ->

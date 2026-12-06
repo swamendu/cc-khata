@@ -1489,6 +1489,34 @@ def test_the_six_defects_the_audit_found():
     ok("and steps past a taken id", "while(guard++ < 1000)" in src)
 
 
+def test_a_cash_shop_is_told_about_a_bill_left_open():
+    """No credit customers: every bill should be settled at the counter.
+
+    A balance can still appear - a part payment, or a finance bill the lender has not covered -
+    so the ledger names those bills instead of leaving them to be found in the accounts.
+    A financed bill must not be one of them: balance is grand minus what was paid minus what the
+    lender financed, so a fully financed bill nets to zero.
+    """
+    def balance(grand, cash, upi, card, financed):
+        paid = cash + upi + card
+        return grand - paid - max(financed, 0.0)
+
+    check("a cash bill leaves nothing", balance(20000, 20000, 0, 0, 0), 0.0)
+    check("a split cash and card bill leaves nothing", balance(20000, 12000, 0, 8000, 0), 0.0)
+    check("a fully financed bill leaves nothing", balance(20000, 0, 0, 0, 20000), 0.0)
+    check("a finance bill with a down payment leaves nothing", balance(20000, 5000, 0, 0, 15000), 0.0)
+    ok("a part payment is what gets flagged", balance(20000, 15000, 0, 0, 0) > 0.004)
+    ok("a finance shortfall is flagged too", balance(20000, 0, 0, 0, 15000) > 0.004)
+
+    import os
+    root = os.path.dirname(os.path.abspath(__file__))
+    src = open(os.path.join(root, "app", "src", "main", "java", "com", "swamendu",
+                            "cckhata", "MainActivity.kt"), encoding="utf-8").read()
+    ok("the ledger names the bills that are still open", "bill(s) still show money owed" in src)
+    ok("and says what a balance usually means", "paid in full at the counter" in src)
+    ok("a financed bill is netted off the balance", "grand - paid - financed.coerceAtLeast(0.0)" in src)
+
+
 def test_reset_rebuilds_the_bill_form():
     """A hand-written reset list drifts: nameLocked was never on it, so RESET left the buyer
     locked to a customer whose details it had just erased. This guards the shape of the fix,
@@ -2185,6 +2213,7 @@ def main():
                test_the_margin_takes_the_distributors_gst_out_of_the_cost,
                test_the_profit_recompute_leaves_the_past_alone,
                test_the_six_defects_the_audit_found,
+               test_a_cash_shop_is_told_about_a_bill_left_open,
                test_table_13_adds_up,
                test_cash_limit_section_186,
                test_the_two_mandatory_gates,

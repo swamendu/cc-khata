@@ -67,7 +67,7 @@ PenKhata's memory phase and "PP-0.2" always means a port step.
 | | PP-9.3 | The sales report reads the line's taxable value | done — `b33` |
 | | PP-9.4 | An IMEI search no longer matches a quotation | done — `b33` |
 | | PP-9.5 | The ledger can no longer overwrite an entry in the same millisecond | done — `b33` |
-| | PP-9.6 | A payment-received flow that writes the ledger | **next** |
+| | PP-9.6 | The ledger names any bill left open, for a shop that sells for cash | **current** |
 | | PP-5.2 | A–Z jump strip, matrix money toggle and a due-by-age grid | pending |
 | PP-1 Platform | PP-1.1 | Edge-to-edge insets on every screen | pending |
 | | PP-1.2 | Predictive back | pending |
