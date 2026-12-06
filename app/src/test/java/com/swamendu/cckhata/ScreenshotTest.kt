@@ -4,7 +4,9 @@ import android.content.Context
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performTextInput
 import com.github.takahirom.roborazzi.captureRoboImage
@@ -143,6 +145,26 @@ class ScreenshotTest {
         Thread.sleep(400)
         compose.waitForIdle()
         compose.onRoot().captureRoboImage("build/screenshots/6-customers-dormant.png")
+    }
+
+    // The trade-in dialog: in an exchange the phone is bought from the customer standing there,
+    // so the name and number must already be filled in when it opens.
+    @Test
+    @Config(qualifiers = "w411dp-h1600dp-xxhdpi")
+    fun tradeInDialog() {
+        compose.setContent {
+            MaterialTheme(colorScheme = AppColorScheme) { BillForm(isQuote = false, onNewBill = { }) }
+        }
+        compose.waitForIdle()
+        compose.onNodeWithTag("buyerName").performTextInput("SANDHYARANI SAMAL")
+        compose.onNodeWithTag("buyerPhone").performTextInput("9776124931")
+        compose.onNodeWithTag("buyerPincode").performTextInput("753004")
+        compose.waitForIdle()
+        compose.onNodeWithTag("recordTradeIn").performScrollTo().performClick()
+        compose.waitForIdle()
+        Thread.sleep(400)
+        compose.waitForIdle()
+        compose.onNode(isDialog()).captureRoboImage("build/screenshots/7-trade-in.png")
     }
 
     @Test

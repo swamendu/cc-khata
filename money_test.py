@@ -877,6 +877,22 @@ def test_how_long_ago():
     check("a future date is not negative", ago(now + 5 * D, now), "today")
 
 
+def test_the_trade_in_asks_the_right_question():
+    """The dialog buys the old phone from a person. In an exchange that person is the customer,
+    and the old wording ('Who sold it to you') read like it wanted a supplier."""
+    import os
+    root = os.path.dirname(os.path.abspath(__file__))
+    src = open(os.path.join(root, "app", "src", "main", "java", "com", "swamendu",
+                            "cckhata", "MainActivity.kt"), encoding="utf-8").read()
+    ok("the box says who handed the phone over", "Who handed over the old phone" in src)
+    ok("and the phone box says whose number it is", "Their phone number" in src)
+    ok("the confusing wording is gone", "Who sold it to you" not in src)
+    ok("it starts from the customer already typed in",
+       "if (tiSeller.isBlank()) tiSeller = bName.trim()" in src)
+    ok("and is cleared after a save so the next exchange starts fresh",
+       'tiImei = ""; tiModel = ""; tiSeller = ""; tiPhone = ""' in src)
+
+
 def test_reset_rebuilds_the_bill_form():
     """A hand-written reset list drifts: nameLocked was never on it, so RESET left the buyer
     locked to a customer whose details it had just erased. This guards the shape of the fix,
@@ -1555,6 +1571,7 @@ def main():
                test_hsn_rates_from_a_pdf,
                test_the_default_rate_is_never_silent,
                test_how_long_ago,
+               test_the_trade_in_asks_the_right_question,
                test_table_13_adds_up,
                test_cash_limit_section_186,
                test_the_two_mandatory_gates,

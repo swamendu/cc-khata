@@ -5014,14 +5014,15 @@ fun BillForm(isQuote: Boolean, onNewBill: () -> Unit) {
         onDismissRequest = { showTradeIn = false },
         title = { Text("Record the phone taken in trade") },
         text = { Column(Modifier.verticalScroll(rememberScrollState()).heightIn(max = 440.dp)) {
-            Text("This is the purchase document. Without it the margin claim has nothing behind it.",
+            Text("You are buying their old phone. In an exchange that is the customer in front of you - " +
+                 "change the name if a dealer or someone else handed it over. Without this the margin claim has nothing behind it.",
                 fontSize = 11.sp, color = Color.Gray)
             OutlinedTextField(tiImei, { tiImei = it.filter { ch -> ch.isDigit() }.take(15) }, label={Text("IMEI of the old phone")},
                 modifier=Modifier.fillMaxWidth(), singleLine = true,
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
             OutlinedTextField(tiModel, { tiModel = it }, label={Text("Model")}, modifier=Modifier.fillMaxWidth(), singleLine = true)
-            OutlinedTextField(tiSeller, { tiSeller = it }, label={Text("Who sold it to you - name")}, modifier=Modifier.fillMaxWidth(), singleLine = true)
-            OutlinedTextField(tiPhone, { tiPhone = it.filter { ch -> ch.isDigit() }.take(10) }, label={Text("Their phone")},
+            OutlinedTextField(tiSeller, { tiSeller = it }, label={Text("Who handed over the old phone")}, modifier=Modifier.fillMaxWidth(), singleLine = true)
+            OutlinedTextField(tiPhone, { tiPhone = it.filter { ch -> ch.isDigit() }.take(10) }, label={Text("Their phone number")},
                 modifier=Modifier.fillMaxWidth(), singleLine = true,
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone))
             Text("Condition", fontSize = 11.sp, color = Color.Gray, modifier = Modifier.padding(top = 6.dp))
@@ -5053,6 +5054,8 @@ fun BillForm(isQuote: Boolean, onNewBill: () -> Unit) {
                             tiSeller, tiPhone, tiCond, tiDecl, System.currentTimeMillis(), 0, 0.0))
                     }
                     tiMsg = "Trade-in recorded and stocked as second-hand: " + tiModel + " for \u20b9" + inr(exchange.toDoubleOrNull() ?: 0.0)
+                    // cleared, so the next exchange starts from that customer and not the last one
+                    tiImei = ""; tiModel = ""; tiSeller = ""; tiPhone = ""
                     showTradeIn = false
                 }
             }
@@ -5179,7 +5182,7 @@ fun BillForm(isQuote: Boolean, onNewBill: () -> Unit) {
                         }
                     }
                 }
-            }, label={Text("Phone")}, keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Phone, imeAction=ImeAction.Next), modifier=Modifier.fillMaxWidth(), keyboardActions=KeyboardActions(onNext={ focusManager.moveFocus(FocusDirection.Down) }))
+            }, label={Text("Phone")}, keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Phone, imeAction=ImeAction.Next), modifier=Modifier.fillMaxWidth().testTag("buyerPhone"), keyboardActions=KeyboardActions(onNext={ focusManager.moveFocus(FocusDirection.Down) }))
             Row { OutlinedTextField(bGst, {if(!nameLocked) bGst=it}, readOnly = nameLocked, label={Text("GSTIN")}, modifier=Modifier.weight(1f), keyboardOptions=KeyboardOptions(imeAction=ImeAction.Next), keyboardActions=KeyboardActions(onNext={ focusManager.moveFocus(FocusDirection.Down) })); Spacer(Modifier.width(5.dp)); OutlinedTextField(bState, {if(!nameLocked) bState=it}, readOnly = nameLocked, label={Text("State Code")}, keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Number, imeAction=ImeAction.Next), modifier=Modifier.weight(1f), keyboardActions=KeyboardActions(onNext={ focusManager.moveFocus(FocusDirection.Down) })) }
             // District then State, at the foot of Buyer Details, right under the pincode that
             // fills them. District first, because that is the order the address is written in.
@@ -5368,7 +5371,12 @@ fun BillForm(isQuote: Boolean, onNewBill: () -> Unit) {
                 Row(Modifier.fillMaxWidth().padding(top = 2.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text("Exchange \u20b9" + inr(exchange.toDoubleOrNull() ?: 0.0), fontSize = 11.sp, color = Color(0xFF465046),
                         modifier = Modifier.weight(1f))
-                    TextButton(onClick = { showTradeIn = true },
+                    TextButton(onClick = {
+                        // usually the customer standing there, so start from their details
+                        if (tiSeller.isBlank()) tiSeller = bName.trim()
+                        if (tiPhone.isBlank()) tiPhone = bPhone.trim()
+                        showTradeIn = true
+                    }, modifier = Modifier.testTag("recordTradeIn"),
                         contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 8.dp, vertical = 2.dp)) {
                         Text("RECORD TRADE-IN", fontSize = 11.sp, color = Color(0xFF2E7D32))
                     }

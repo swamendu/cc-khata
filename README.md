@@ -44,7 +44,8 @@ PenKhata's memory phase and "PP-0.2" always means a port step.
 | PP-4 Screenshots | PP-4.1–4.2 | Roborazzi renders screens on the JVM; four screens captured with a seeded shop | done — `1.0.0-PP4.1` |
 | | PP-4.3 | Duplicate place-of-supply line removed, one shared colour scheme, a filled-buyer screenshot | done — `1.0.0-PP4.3` |
 | | PP-4.4 | The default tax rate is never silent | done — `1.0.0-PP4.4` |
-| PP-5 Customers | PP-5.1 | Segment and sort as scrollable dropdowns, Due reachable at last, Showing N of M, relative last-bill age | **current** |
+| PP-5 Customers | PP-5.1 | Segment and sort dropdowns, Due reachable at last, Showing N of M, relative last-bill age | done — `1.0.0-PP5.1` |
+| PP-6 Trade-in | PP-6.1 | The dialog says who handed the phone over, and starts from the customer already typed in | **current** |
 | | PP-5.2 | A–Z jump strip, matrix money toggle and a due-by-age grid | pending |
 | PP-1 Platform | PP-1.1 | Edge-to-edge insets on every screen | pending |
 | | PP-1.2 | Predictive back | pending |
