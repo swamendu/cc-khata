@@ -3457,6 +3457,16 @@ fun GstScreen() {
                 row("SGST", "\u20b9" + fmt(g.sgst), false, Color(0xFF1A1A1A))
                 row("IGST", "\u20b9" + fmt(g.igst), false, Color(0xFF1A1A1A))
                 row("Total", "\u20b9" + fmt(g.total), true, Color(0xFF1A1A1A))
+                if(g.notes.isNotEmpty()) {
+                    Divider(Modifier.padding(vertical = 4.dp))
+                    row("Less credit notes (" + g.notes.size + ")", "\u2212\u20b9" + fmt(g.cnTaxable) + " taxable",
+                        false, Color(0xFFB26A00))
+                    row("Credit note tax", "\u2212\u20b9" + fmt(g.cnTax), false, Color(0xFFB26A00))
+                    row("Net taxable value", "\u20b9" + fmt(g.netTaxable), true, Color(0xFF1A1A1A))
+                    row("Net tax payable", "\u20b9" + fmt(g.netTax), true, Color(0xFF1A1A1A))
+                    Text("A credit note is reported in the month it was issued, not the month of the bill it reverses.",
+                        fontSize = 9.sp, color = Color.Gray, modifier = Modifier.padding(top = 2.dp))
+                }
             }}
             if(g.count == 0) {
                 Text("No bills in " + monthLabel + ".", fontSize = 13.sp, color = Color.Gray, modifier = Modifier.padding(top = 10.dp))
@@ -8225,6 +8235,11 @@ fun monthlySales(ctx: Context, months: Int): List<Pair<String, Double>> {
     }
     val monthInv = invoices.filter { it.whenMs in startMs until endMs }.sortedBy { it.whenMs }
     val monthExp = expenses.filter { it.ms in startMs until endMs }
+    val creditNotes by produceState(initialValue = emptyList<CreditNote>(), reload, offset) {
+        value = withContext(Dispatchers.IO) { loadCreditNotes(ctx, startMs, endMs) }
+    }
+    val cnTaxable = creditNotes.sumOf { it.taxable }
+    val cnTax = creditNotes.sumOf { it.tax }
     // before any exchange: a trade-in lowers what the customer pays, not what was sold
     val grossSales = monthInv.sumOf { it.taxable + it.cgst + it.sgst + it.igst }
     val taxable = monthInv.sumOf { it.taxable }
@@ -8261,6 +8276,20 @@ fun monthlySales(ctx: Context, months: Int): List<Pair<String, Double>> {
             Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween) { Text("SGST"); Text("\u20b9${fmt(sgst)}") }
             if(igst > 0.004) Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween) { Text("IGST"); Text("\u20b9${fmt(igst)}") }
             Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween) { Text("Total tax", fontWeight = FontWeight.Bold); Text("\u20b9${fmt(totalTax)}", fontWeight = FontWeight.Bold) }
+            if(creditNotes.isNotEmpty()) {
+                Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween) {
+                    Text("Less credit notes (${creditNotes.size})", color = Color(0xFFB26A00))
+                    Text("\u2212\u20b9${fmt(cnTaxable)}", color = Color(0xFFB26A00))
+                }
+                Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween) {
+                    Text("Net sales (ex-GST)", fontWeight = FontWeight.Bold)
+                    Text("\u20b9${fmt(taxable - cnTaxable)}", fontWeight = FontWeight.Bold)
+                }
+                Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween) {
+                    Text("Net tax payable", fontWeight = FontWeight.Bold)
+                    Text("\u20b9${fmt(totalTax - cnTax)}", fontWeight = FontWeight.Bold)
+                }
+            }
         }}
         Card(Modifier.padding(vertical = 5.dp)) { Column(Modifier.padding(16.dp)) {
             Text("B2B / B2C", fontWeight = FontWeight.Bold)
@@ -10764,13 +10793,26 @@ data class Gstr1Bill(val inv: String, val day: String, val buyer: String, val gs
 
 data class Gstr1(val b2b: List<Gstr1Bill> = emptyList(), val b2cLarge: List<Gstr1Bill> = emptyList(),
                  val b2cSmall: List<Gstr1Bill> = emptyList(), val cancelled: Int = 0,
-                 val hsn: List<Triple<String, Double, Double>> = emptyList()) {
+                 val hsn: List<Triple<String, Double, Double>> = emptyList(),
+                 // table 9B: notes issued in THIS month, whatever month the bill was in
+                 val notes: List<CreditNote> = emptyList()) {
     val taxable: Double get() = b2b.sumOf { it.taxable } + b2cLarge.sumOf { it.taxable } + b2cSmall.sumOf { it.taxable }
     val cgst: Double get() = b2b.sumOf { it.cgst } + b2cLarge.sumOf { it.cgst } + b2cSmall.sumOf { it.cgst }
     val sgst: Double get() = b2b.sumOf { it.sgst } + b2cLarge.sumOf { it.sgst } + b2cSmall.sumOf { it.sgst }
     val igst: Double get() = b2b.sumOf { it.igst } + b2cLarge.sumOf { it.igst } + b2cSmall.sumOf { it.igst }
     val total: Double get() = taxable + cgst + sgst + igst
     val count: Int get() = b2b.size + b2cLarge.size + b2cSmall.size
+    val cnTaxable: Double get() = notes.sumOf { it.taxable }
+    val cnCgst: Double get() = notes.sumOf { it.cgst }
+    val cnSgst: Double get() = notes.sumOf { it.sgst }
+    val cnIgst: Double get() = notes.sumOf { it.igst }
+    val cnTax: Double get() = notes.sumOf { it.tax }
+    // what is actually payable for the month: output tax less the tax reversed by credit notes
+    val netCgst: Double get() = cgst - cnCgst
+    val netSgst: Double get() = sgst - cnSgst
+    val netIgst: Double get() = igst - cnIgst
+    val netTax: Double get() = netCgst + netSgst + netIgst
+    val netTaxable: Double get() = taxable - cnTaxable
 }
 
 // 2.5 lakh is the line the government draws between a B2C invoice that is listed and one that is
@@ -10811,7 +10853,8 @@ fun loadGstr1(ctx: Context, fromMs: Long, toMs: Long): Gstr1 {
         }
     } catch(e: Exception) { }
     return Gstr1(b2b, large, small, cancelled,
-        hsn.toList().sortedByDescending { it.second[1] }.map { Triple(it.first, it.second[1], it.second[2]) })
+        hsn.toList().sortedByDescending { it.second[1] }.map { Triple(it.first, it.second[1], it.second[2]) },
+        loadCreditNotes(ctx, fromMs, toMs))
 }
 
 // ---------------------------------------------------------------- sales report

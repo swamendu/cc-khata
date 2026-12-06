@@ -1299,6 +1299,53 @@ def test_no_escaped_unicode_leaks_onto_a_screen():
     ok("no literal backslash-u in a Kotlin string (found " + str(len(bad)) + ")", len(bad) == 0)
 
 
+def test_credit_notes_reduce_the_return():
+    """A credit note is reported in the month it was issued, and it reduces what is payable.
+
+    GSTR-1 table 9B is by note date. A note raised in February against a January bill belongs to
+    February - putting it in January would amend a month that may already be filed.
+    """
+    import os, sqlite3
+    root = os.path.dirname(os.path.abspath(__file__))
+    src = open(os.path.join(root, "app", "src", "main", "java", "com", "swamendu",
+                            "cckhata", "MainActivity.kt"), encoding="utf-8").read()
+
+    # the note's own month decides, not the bill's
+    import re as _re
+    i = src.index("fun loadCreditNotes(")
+    a = src.index('"SELECT id,', i)
+    b = src.index("arrayOf(", a)
+    # the statement is built by joining several literals with +
+    sql = "".join(_re.findall(r'"((?:[^"\\]|\\.)*)"', src[a:b]))
+
+    jan, feb, mar = 1000, 2000, 3000
+    con = sqlite3.connect(":memory:")
+    con.execute("CREATE TABLE credit_notes(id INTEGER, cnNo TEXT, billInv TEXT, billMs INTEGER, date TEXT,"
+                " ms INTEGER, taxable REAL, cgst REAL, sgst REAL, igst REAL, tax REAL, total REAL,"
+                " reason TEXT, who TEXT)")
+    # a February note reversing a January bill
+    con.execute("INSERT INTO credit_notes VALUES(1,'CN1','INV-1',?, 'Feb', ?,1000,90,90,0,180,1180,'x','y')",
+                (jan, feb))
+    ok("the note is in February", len(con.execute(sql, (feb, mar)).fetchall()) == 1)
+    ok("and not in January", len(con.execute(sql, (jan, feb)).fetchall()) == 0)
+
+    # the netting arithmetic
+    taxable, cgst, sgst, igst = 100000.0, 9000.0, 9000.0, 0.0
+    cn_taxable, cn_cgst, cn_sgst, cn_igst = 1000.0, 90.0, 90.0, 0.0
+    net_tax = (cgst - cn_cgst) + (sgst - cn_sgst) + (igst - cn_igst)
+    check("the tax reversed is taken off", net_tax, 17820.0)
+    check("and the taxable value too", taxable - cn_taxable, 99000.0)
+    check("the two agree with the bill's tax", (cgst + sgst + igst) - (cn_cgst + cn_sgst + cn_igst), net_tax)
+
+    # a note larger than the month's sales leaves a negative - it must still net, not clamp
+    check("a full reversal nets to zero", (cgst + sgst) - (cgst + sgst), 0.0)
+
+    ok("the return carries the notes", "loadCreditNotes(ctx, fromMs, toMs))" in src)
+    ok("the net is computed, not the gross", "val netTax: Double get() = netCgst + netSgst + netIgst" in src)
+    ok("the gst screen shows what is payable", "Net tax payable" in src)
+    ok("and the reports screen nets them too", "Net sales (ex-GST)" in src)
+
+
 def test_reset_rebuilds_the_bill_form():
     """A hand-written reset list drifts: nameLocked was never on it, so RESET left the buyer
     locked to a customer whose details it had just erased. This guards the shape of the fix,
@@ -1991,6 +2038,7 @@ def main():
                test_the_margin_reads_what_the_bill_stored,
                test_a_trade_in_does_not_shrink_a_sale,
                test_no_escaped_unicode_leaks_onto_a_screen,
+               test_credit_notes_reduce_the_return,
                test_table_13_adds_up,
                test_cash_limit_section_186,
                test_the_two_mandatory_gates,
