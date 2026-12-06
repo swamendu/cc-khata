@@ -4275,34 +4275,85 @@ fun FinanceScreen() {
 // ---------------------------------------------------------------- customer matrix
 // Spend down, recency across. The question a list answers badly is "how many of my good
 // customers have gone quiet", and that is one glance here. Tapping a cell names them.
+// The overview, counted in SQL. The tiles and the 5x5 grid are aggregates over every customer,
+// and computing them by loading every customer into memory is what would make 10,000 of them
+// slow. This returns at most 25 rows, whatever the size of the book.
+data class CrmAggregate(val total: Int, val newThisMonth: Int, val repeat: Int,
+                        val dormant: Int, val due: Double, val owing: Int, val grid: List<Int>)
+data class CellPerson(val name: String, val phone: String, val bills: Int, val spendFy: Double)
+
+// The band boundaries live here, in SQL, and nowhere else. The list filters and the grid must
+// agree or the same customer appears in two places.
+fun customerAggregates(ctx: Context, now: Long, monthStart: Long): CrmAggregate {
+    val grid = IntArray(25)
+    var total = 0; var newC = 0; var rep = 0; var dorm = 0; var due = 0.0; var owing = 0
+    try {
+        val fy = fyStartMs()
+        db(ctx).readableDatabase.rawQuery("""
+            SELECT band, rec, COUNT(*), SUM(nb > 1), SUM(firstMs >= ?), SUM(d > 90), SUM(due), SUM(due > 0.5)
+            FROM (
+              SELECT phone, firstMs, nb, due, sf, d,
+                CASE WHEN sf >= 100000 THEN 0 WHEN sf >= 50000 THEN 1 WHEN sf >= 25000 THEN 2
+                     WHEN sf >= 10000 THEN 3 ELSE 4 END AS band,
+                CASE WHEN d <= 30 THEN 0 WHEN d <= 90 THEN 1 WHEN d <= 180 THEN 2
+                     WHEN d <= 365 THEN 3 ELSE 4 END AS rec
+              FROM (
+                SELECT c.phone AS phone, c.firstMs AS firstMs, COUNT(b.ms) AS nb,
+                       IFNULL(SUM(b.balance), 0) AS due,
+                       IFNULL(SUM(CASE WHEN b.ms >= ? THEN b.total ELSE 0 END), 0) AS sf,
+                       (? - IFNULL(MAX(b.ms), c.lastMs)) / 86400000.0 AS d
+                FROM customers c
+                LEFT JOIN bills b ON b.bphone = c.phone AND IFNULL(b.cancelled,0) = 0 AND IFNULL(b.quote,0) = 0
+                GROUP BY c.phone
+              )
+            )
+            GROUP BY band, rec
+        """.trimIndent(), arrayOf(fy.toString(), now.toString(), monthStart.toString())).use { c ->
+            while (c.moveToNext()) {
+                val band = c.getInt(0); val rec = c.getInt(1); val n = c.getInt(2)
+                if (band in 0..4 && rec in 0..4) grid[band * 5 + rec] = n
+                total += n
+                rep += c.getInt(3); newC += c.getInt(4); dorm += c.getInt(5); due += c.getDouble(6)
+                owing += c.getInt(7)
+            }
+        }
+    } catch(e: Exception) { noteLoadError("customer aggregates", e) }
+    return CrmAggregate(total, newC, rep, dorm, due, owing, grid.toList())
+}
+
+// Who is in one cell. Asked for only when a cell is tapped, so the grid costs nothing until then.
+fun customersInCell(ctx: Context, band: Int, rec: Int, now: Long, limit: Int = 300): List<CellPerson> {
+    val out = mutableListOf<CellPerson>()
+    try {
+        val fy = fyStartMs()
+        db(ctx).readableDatabase.rawQuery("""
+            SELECT phone, name, nb, sf FROM (
+              SELECT c.phone AS phone, IFNULL(c.name,'') AS name, COUNT(b.ms) AS nb,
+                     IFNULL(SUM(CASE WHEN b.ms >= ? THEN b.total ELSE 0 END), 0) AS sf,
+                     (? - IFNULL(MAX(b.ms), c.lastMs)) / 86400000.0 AS d
+              FROM customers c
+              LEFT JOIN bills b ON b.bphone = c.phone AND IFNULL(b.cancelled,0) = 0 AND IFNULL(b.quote,0) = 0
+              GROUP BY c.phone
+            )
+            WHERE CASE WHEN sf >= 100000 THEN 0 WHEN sf >= 50000 THEN 1 WHEN sf >= 25000 THEN 2
+                       WHEN sf >= 10000 THEN 3 ELSE 4 END = ?
+              AND CASE WHEN d <= 30 THEN 0 WHEN d <= 90 THEN 1 WHEN d <= 180 THEN 2
+                       WHEN d <= 365 THEN 3 ELSE 4 END = ?
+            ORDER BY sf DESC LIMIT ?
+        """.trimIndent(), arrayOf(fy.toString(), now.toString(),
+            band.toString(), rec.toString(), limit.toString())).use { c ->
+            while (c.moveToNext()) out.add(CellPerson(c.getString(1) ?: "", c.getString(0) ?: "",
+                c.getInt(2), c.getDouble(3)))
+        }
+    } catch(e: Exception) { noteLoadError("cell customers", e) }
+    return out
+}
+
 @Composable
-fun CrmMatrix(rows: List<CustomerRow>, now: Long, onOpen: (String) -> Unit) {
+fun CrmMatrix(grid: List<Int>, picked: Pair<Int, Int>?, pickedPeople: List<CellPerson>,
+              onPick: (Int, Int) -> Unit, onClose: () -> Unit, onOpen: (String) -> Unit) {
     val valueLabels = listOf("\u20b91L+", "\u20b950k-1L", "\u20b925-50k", "\u20b910-25k", "under 10k")
     val recLabels = listOf("30 days", "3 m", "6 m", "1 y", "older")
-    fun bandOf(v: Double): Int = when {
-        v >= 100000.0 -> 0
-        v >= 50000.0 -> 1
-        v >= 25000.0 -> 2
-        v >= 10000.0 -> 3
-        else -> 4
-    }
-    fun recOf(lastMs: Long): Int {
-        val d = (now - lastMs) / 86400000.0
-        return when {
-            d <= 30 -> 0
-            d <= 90 -> 1
-            d <= 180 -> 2
-            d <= 365 -> 3
-            else -> 4
-        }
-    }
-    // spendFy is what they have spent this financial year, which is what the bands mean
-    val grid = remember(rows) {
-        val g = Array(5) { IntArray(5) }
-        for(r in rows) g[bandOf(r.spendFy)][recOf(r.lastMs)]++
-        g
-    }
-    var pick by remember { mutableStateOf<Pair<Int, Int>?>(null) }
 
     Column(Modifier.fillMaxWidth().padding(top = 6.dp)) {
         Row(Modifier.fillMaxWidth()) {
@@ -4318,11 +4369,11 @@ fun CrmMatrix(rows: List<CustomerRow>, now: Long, onOpen: (String) -> Unit) {
             Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text(label, fontSize = 10.sp, modifier = Modifier.weight(1.5f), maxLines = 1)
                 for(c in 0..4) {
-                    val n = grid[v][c]
+                    val n = grid[v * 5 + c]
                     Text(if(n == 0) "\u2013" else n.toString(), fontSize = 10.sp,
                         color = if(n == 0) Color.Gray else Color(0xFF1A1A1A),
                         fontWeight = if(c <= 1 && v <= 1 && n > 0) FontWeight.Bold else FontWeight.Normal,
-                        modifier = Modifier.weight(1f).clickable(enabled = n > 0) { pick = v to c })
+                        modifier = Modifier.weight(1f).clickable(enabled = n > 0) { onPick(v, c) })
                 }
             }
             Divider(color = Color(0x14000000))
@@ -4331,17 +4382,15 @@ fun CrmMatrix(rows: List<CustomerRow>, now: Long, onOpen: (String) -> Unit) {
             fontSize = 9.sp, color = Color.Gray, modifier = Modifier.padding(top = 4.dp))
     }
 
-    if(pick != null) {
-        val (v, c) = pick!!
-        val people = rows.filter { bandOf(it.spendFy) == v && recOf(it.lastMs) == c }
-            .sortedByDescending { it.spendFy }
+    if(picked != null) {
+        val (v, c) = picked
         AlertDialog(
-            onDismissRequest = { pick = null },
+            onDismissRequest = onClose,
             title = { Text(valueLabels[v] + "  \u00b7  " + recLabels[c], fontSize = 15.sp) },
             text = { Column(Modifier.verticalScroll(rememberScrollState()).heightIn(max = 420.dp)) {
-                Text(people.size.toString() + " customer(s)", fontSize = 11.sp, color = Color.Gray)
-                people.forEach { r ->
-                    Row(Modifier.fillMaxWidth().clickable { pick = null; onOpen(r.phone) }.padding(vertical = 6.dp)) {
+                Text(pickedPeople.size.toString() + " customer(s)", fontSize = 11.sp, color = Color.Gray)
+                pickedPeople.forEach { r ->
+                    Row(Modifier.fillMaxWidth().clickable { onOpen(r.phone) }.padding(vertical = 6.dp)) {
                         Column(Modifier.weight(1f)) {
                             Text(if(r.name.isBlank()) r.phone else r.name, fontSize = 13.sp, maxLines = 1)
                             Text(r.phone + "  \u00b7  " + r.bills + " bill(s)", fontSize = 10.sp, color = Color.Gray)
@@ -4351,7 +4400,7 @@ fun CrmMatrix(rows: List<CustomerRow>, now: Long, onOpen: (String) -> Unit) {
                     Divider(color = Color(0x0F000000))
                 }
             } },
-            confirmButton = { TextButton(onClick = { pick = null }) { Text("CLOSE") } }
+            confirmButton = { TextButton(onClick = onClose) { Text("CLOSE") } }
         )
     }
 }
@@ -4513,15 +4562,17 @@ fun CrmScreen() {
     val scope = rememberCoroutineScope()
     val prefs = remember { ctx.getSharedPreferences("penkhata_data", Context.MODE_PRIVATE) }
     var reload by remember { mutableStateOf(0) }
-    val rows by produceState(initialValue = emptyList<CustomerRow>(), reload) {
-        value = withContext(Dispatchers.IO) { loadCustomerRows(ctx) }
+    var crmMatrix by rememberSaveable { mutableStateOf(false) }
+    // The list is the expensive load - one join over every bill, every customer, into memory.
+    // The overview does not need it, so in matrix mode it is not fetched at all.
+    val rows by produceState(initialValue = emptyList<CustomerRow>(), reload, crmMatrix) {
+        value = if (crmMatrix) emptyList() else withContext(Dispatchers.IO) { loadCustomerRows(ctx) }
     }
     var custLoaded by remember { mutableStateOf(false) }
     LaunchedEffect(rows) { if(rows.isNotEmpty()) custLoaded = true }
     var q by rememberSaveable { mutableStateOf("") }
     var seg by rememberSaveable { mutableStateOf("all") }
     var summary by rememberSaveable { mutableStateOf(prefBool(prefs, "crmSummary", false)) }
-    var crmMatrix by rememberSaveable { mutableStateOf(false) }
     var segMenu by remember { mutableStateOf(false) }
     var sortMenu by remember { mutableStateOf(false) }
     var sort by rememberSaveable { mutableStateOf("default") }
@@ -4541,11 +4592,21 @@ fun CrmScreen() {
     val monthStart = remember {
         Calendar.getInstance().apply { set(Calendar.DAY_OF_MONTH, 1); set(Calendar.HOUR_OF_DAY, 0); set(Calendar.MINUTE, 0) }.timeInMillis
     }
-    val dueCount = rows.count { it.due > 0.5 }
-    val repeatCount = rows.count { it.bills > 1 }
-    val dormantCount = rows.count { it.lastMs > 0 && now - it.lastMs > 90L * 86400000L }
-    val newCount = rows.count { it.firstMs >= monthStart }
-    val toCollect = rows.sumOf { it.due }
+    val agg by produceState(initialValue = CrmAggregate(0, 0, 0, 0, 0.0, 0, List(25) { 0 }), reload) {
+        value = withContext(Dispatchers.IO) { customerAggregates(ctx, now, monthStart) }
+    }
+    var cell by remember { mutableStateOf<Pair<Int, Int>?>(null) }
+    var cellPeople by remember { mutableStateOf(emptyList<CellPerson>()) }
+    LaunchedEffect(cell) {
+        val c = cell
+        if (c == null) cellPeople = emptyList()
+        else cellPeople = withContext(Dispatchers.IO) { customersInCell(ctx, c.first, c.second, now) }
+    }
+    val dueCount = agg.owing
+    val repeatCount = agg.repeat
+    val dormantCount = agg.dormant
+    val newCount = agg.newThisMonth
+    val toCollect = agg.due
 
     // what each segment means, in one place
     val segmentRows: List<CustomerRow> = when(seg) {
@@ -4719,7 +4780,9 @@ fun CrmScreen() {
             }
         }
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Text("Showing " + shown.size + " of " + rows.size, fontSize = 10.sp, color = Color.Gray)
+            val shownN = if (crmMatrix) agg.total else shown.size
+            val totalN = if (crmMatrix) agg.total else rows.size
+            Text("Showing " + shownN + " of " + totalN, fontSize = 10.sp, color = Color.Gray)
             if(seg != "all" || q.isNotBlank() || sort != "default") {
                 Spacer(Modifier.weight(1f))
                 TextButton(onClick = { seg = "all"; q = ""; sort = "default" },
@@ -4731,13 +4794,18 @@ fun CrmScreen() {
 
         } }
         item { LoadErrorNote("customers") }
-        if(rows.isEmpty() && !custLoaded) {
+        if(crmMatrix) {
+            if(agg.total == 0) item {
+                Text("No customers yet.", fontSize = 13.sp, color = Color.Gray, modifier = Modifier.padding(top = 12.dp))
+            } else item {
+                CrmMatrix(agg.grid, cell, cellPeople,
+                    onPick = { b, r -> cell = b to r },
+                    onClose = { cell = null },
+                    onOpen = { phone -> cell = null; openPhone = phone })
+            }
+        } else if(rows.isEmpty() && !custLoaded) {
             // still reading: the skeleton stands alone, and no empty state is claimed until we know
             item { SkeletonRows(8) }
-        } else if(crmMatrix && rows.isNotEmpty()) {
-            // shown, not rows: the header says "Showing 1290 of 1800", and a grid that
-            // silently counted all 1800 contradicted it on the same screen
-            item { CrmMatrix(shown, now) { phone -> openPhone = phone } }
         } else if(rows.isEmpty() && custLoaded) {
             item { Column {
                 Text("No customers yet.", fontSize = 13.sp, color = Color.Gray, modifier = Modifier.padding(top = 12.dp))
@@ -4773,7 +4841,7 @@ fun CrmScreen() {
             items(shown.take(300)) { r -> CustomerRowView(r) { openPhone = r.phone } }
         }
         item {
-            Text(shown.size.toString() + " of " + rows.size + " customer(s) \u00b7 tap a row for the full history",
+            Text((if (crmMatrix) agg.total else shown.size).toString() + " of " + (if (crmMatrix) agg.total else rows.size) + " customer(s) \u00b7 tap a row for the full history",
                 fontSize = 11.sp, color = Color.Gray, modifier = Modifier.padding(top = 8.dp))
             Spacer(Modifier.height(40.dp))
         }

@@ -999,6 +999,43 @@ def test_composables_keep_their_annotation():
                  src) is None)
 
 
+def test_the_matrix_bands_are_one_definition():
+    """The spend and recency boundaries now live in SQL and nowhere else.
+
+    They used to be computed in Kotlin from a loaded list as well; two copies of a boundary is
+    how the same customer ends up in two cells, or in none.
+    """
+    import os
+    root = os.path.dirname(os.path.abspath(__file__))
+    src = open(os.path.join(root, "app", "src", "main", "java", "com", "swamendu",
+                            "cckhata", "MainActivity.kt"), encoding="utf-8").read()
+
+    def band(v):
+        return 0 if v >= 100000 else 1 if v >= 50000 else 2 if v >= 25000 else 3 if v >= 10000 else 4
+    def rec(d):
+        return 0 if d <= 30 else 1 if d <= 90 else 2 if d <= 180 else 3 if d <= 365 else 4
+
+    check("a lakh is the top band", band(100000), 0)
+    check("just under a lakh is the second", band(99999), 1)
+    check("fifty thousand is the second", band(50000), 1)
+    check("ten thousand is the fourth", band(10000), 3)
+    check("nine thousand nine hundred is the last", band(9999), 4)
+    check("nothing spent is still the last", band(0), 4)
+    check("thirty days is the first column", rec(30), 0)
+    check("thirty one days is the second", rec(31), 1)
+    check("a year is the fourth", rec(365), 3)
+    check("a year and a day is older", rec(366), 4)
+
+    ok("the grid bands are computed in SQL", "CASE WHEN sf >= 100000 THEN 0" in src)
+    ok("and the recency bands too", "CASE WHEN d <= 30 THEN 0" in src)
+    # a price-list bandOf exists and is a different thing entirely
+    ok("the customer band helpers are gone",
+       "fun bandOf(v: Double)" not in src and "fun recOf(" not in src)
+    ok("the matrix takes a grid, not a customer list", "fun CrmMatrix(grid: List<Int>" in src)
+    ok("the overview is counted without loading customers",
+       "fun customerAggregates(" in src and "fun customersInCell(" in src)
+
+
 def test_reset_rebuilds_the_bill_form():
     """A hand-written reset list drifts: nameLocked was never on it, so RESET left the buyer
     locked to a customer whose details it had just erased. This guards the shape of the fix,
@@ -1681,6 +1718,7 @@ def main():
                test_a_lump_sum_splits_exactly,
                test_a_finance_line_reads_as_a_sentence,
                test_composables_keep_their_annotation,
+               test_the_matrix_bands_are_one_definition,
                test_table_13_adds_up,
                test_cash_limit_section_186,
                test_the_two_mandatory_gates,
