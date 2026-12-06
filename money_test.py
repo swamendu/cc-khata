@@ -1346,6 +1346,39 @@ def test_credit_notes_reduce_the_return():
     ok("and the reports screen nets them too", "Net sales (ex-GST)" in src)
 
 
+def test_the_margin_takes_the_distributors_gst_out_of_the_cost():
+    """You pay the distributor base + GST. That GST is a credit, not a cost.
+
+    Buy at 20,000 including 18% and sell at 22,000 including 18%: the margin is 1,694.92 and
+    305.08 goes to the government. Subtracting the full 20,000 from an ex-GST sale of 18,644
+    reports a loss of 1,355.93 on a deal that made money.
+    """
+    gst = 18.0
+    buy_incl, sell_incl = 20000.0, 22000.0
+    buy_ex, in_tax = buy_incl / (1 + gst / 100), buy_incl - buy_incl / (1 + gst / 100)
+    sell_ex, out_tax = sell_incl / (1 + gst / 100), sell_incl - sell_incl / (1 + gst / 100)
+
+    check("the distributor's base price", round(buy_ex, 2), 16949.15)
+    check("the GST you paid them", round(in_tax, 2), 3050.85)
+    check("the GST you collected", round(out_tax, 2), 3355.93)
+    check("the true margin", round(sell_ex - buy_ex, 2), 1694.92)
+    check("what you owe the government", round(out_tax - in_tax, 2), 305.08)
+    check("and the cash agrees with both", round((sell_ex - buy_ex) + (out_tax - in_tax), 2), 2000.0)
+    ok("the old figure was a phantom loss", sell_ex - buy_incl < 0)
+
+    import os
+    root = os.path.dirname(os.path.abspath(__file__))
+    src = open(os.path.join(root, "app", "src", "main", "java", "com", "swamendu",
+                            "cckhata", "MainActivity.kt"), encoding="utf-8").read()
+    ok("the bill takes the GST out of the cost", "val lineCostEx = lineCost / (1.0 + tr/100.0)" in src)
+    ok("and stores it on the line", 'o.put("costExGst", lineCostEx)' in src)
+    ok("profit is on the ex-GST cost", 'cv.put("profit", calc.taxable - cogsExGst)' in src)
+    ok("the margin reads it back", 'if(o.has("costExGst")) o.optDouble("costExGst", 0.0) else -1.0' in src)
+    ok("an old bill without it still divides by the rate",
+       "else cogs * share / (1.0 + src.rate / 100.0)" in src)
+    ok("the screen shows what goes to the government", "GST to pay for the month" in src)
+
+
 def test_reset_rebuilds_the_bill_form():
     """A hand-written reset list drifts: nameLocked was never on it, so RESET left the buyer
     locked to a customer whose details it had just erased. This guards the shape of the fix,
@@ -2039,6 +2072,7 @@ def main():
                test_a_trade_in_does_not_shrink_a_sale,
                test_no_escaped_unicode_leaks_onto_a_screen,
                test_credit_notes_reduce_the_return,
+               test_the_margin_takes_the_distributors_gst_out_of_the_cost,
                test_table_13_adds_up,
                test_cash_limit_section_186,
                test_the_two_mandatory_gates,

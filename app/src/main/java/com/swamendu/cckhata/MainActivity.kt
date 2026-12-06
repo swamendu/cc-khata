@@ -3299,11 +3299,18 @@ fun MarginScreen() {
             if(report.subsidy > 0.5) row("Interest subsidy you bore", -report.subsidy, false, Color(0xFFB26A00))
             Divider(Modifier.padding(vertical = 4.dp))
             row("True margin", report.net, true, if(report.net < 0) Color.Red else Color(0xFF2E7D32))
+            if(report.outTax > 0.5 || report.inTax > 0.5) {
+                Divider(Modifier.padding(vertical = 4.dp))
+                row("GST collected on these sales", report.outTax, false, Color(0xFF1A1A1A))
+                row("GST paid to distributors", -report.inTax, false, Color(0xFF1A1A1A))
+                row("GST to pay for the month", report.netGst, true, Color(0xFF1A1A1A))
+            }
             if(report.sales > 0) Text("That is " + String.format("%.1f", report.net * 100.0 / report.sales) + "% of sales.",
                 fontSize = 11.sp, color = Color.Gray)
             // the same figure the bill stores as its profit, so the two can be checked against each other
-            Text("Sales are before GST and after every discount - GST collected is not margin. " +
-                 "Each bill's own profit uses the same figure.",
+            Text("Sales are before GST and after every discount. The cost is the distributor's " +
+                 "price with their GST taken out, because that GST is a credit you claim back - " +
+                 "so a phone that reads as a loss here is not one. Each bill's own profit uses the same figures.",
                 fontSize = 9.sp, color = Color.Gray, modifier = Modifier.padding(top = 2.dp))
         }}
 
@@ -9773,9 +9780,14 @@ fun salesDayIsEmpty(ctx: Context): Boolean {
 // The number a shop actually needs: what came in, minus what it cost, plus what the brand owes,
 // minus what the shop itself gave away. A scheme that pays 3,500 but costs 700 is not 3,500 of income.
 data class MarginBill(val ms: Long, val inv: String, val day: String, val sales: Double, val margin: Double)
+// one bill line as the margin report reads it: the taxable sale, what it cost with the
+// distributor's GST taken out, the rate, and the output tax collected on it
+data class MarginSrc(val brand: String, val taxable: Double, val costEx: Double, val rate: Double, val tax: Double)
+
 data class MarginLine(val brand: String, val sales: Double, val cogs: Double, val scheme: Double,
                       val dealerShare: Double, val subsidy: Double,
-                      val bills: List<MarginBill> = emptyList()) {
+                      val bills: List<MarginBill> = emptyList(),
+                      val outTax: Double = 0.0, val inTax: Double = 0.0) {
     val gross: Double get() = sales - cogs
     val net: Double get() = gross + scheme - dealerShare - subsidy
 }
@@ -9789,6 +9801,10 @@ data class MarginReport(val lines: List<MarginLine> = emptyList(), val bills: In
     val subsidy: Double get() = lines.sumOf { it.subsidy }
     val gross: Double get() = sales - cogs
     val net: Double get() = gross + scheme - dealerShare - subsidy
+    // the GST side: collected from customers, paid to distributors, and what is left to pay
+    val outTax: Double get() = lines.sumOf { it.outTax }
+    val inTax: Double get() = lines.sumOf { it.inTax }
+    val netGst: Double get() = outTax - inTax
 }
 
 fun loadMargin(ctx: Context, fromMs: Long, toMs: Long): MarginReport {
@@ -9834,7 +9850,7 @@ fun loadMargin(ctx: Context, fromMs: Long, toMs: Long): MarginReport {
                 val ms = c.getLong(0); val taxable = c.getDouble(1); val cogs = c.getDouble(2)
                 if(cogs <= 0.004) noCost++
                 val arr = try { org.json.JSONArray(c.getString(3) ?: "[]") } catch(e: Exception) { org.json.JSONArray() }
-                val lines = mutableListOf<Triple<String, Double, Double>>()   // brand, amount, share
+                val lines = mutableListOf<MarginSrc>()
                 var sum = 0.0
                 for(i in 0 until arr.length()) {
                     val o = arr.optJSONObject(i) ?: continue
@@ -9845,34 +9861,45 @@ fun loadMargin(ctx: Context, fromMs: Long, toMs: Long): MarginReport {
                     val rate = o.optDouble("taxRate", 18.0).coerceIn(0.0, 100.0)
                     val amt = if(o.has("taxable")) o.optDouble("taxable", 0.0)
                               else o.optDouble("qty", 1.0) * o.optDouble("rate", 0.0) / (1.0 + rate / 100.0)
+                    // What it cost, with the distributor's GST taken out: that GST is a credit,
+                    // not a cost. Bills saved before this carry no cost, so it is -1 and the
+                    // bill's own cogs is apportioned instead.
+                    val costEx = if(o.has("costExGst")) o.optDouble("costExGst", 0.0) else -1.0
+                    val tax = if(o.has("tax")) o.optDouble("tax", 0.0) else 0.0
                     val brand = o.optString("brand").ifBlank { "OTHER" }.uppercase(Locale.ENGLISH)
-                    lines.add(Triple(brand, amt, 0.0)); sum += amt
+                    lines.add(MarginSrc(brand, amt, costEx, rate, tax)); sum += amt
                 }
                 val sch = schemeByBill[ms] ?: (0.0 to 0.0)
                 val sub = subsidyByBill[ms] ?: 0.0
-                for((brand, amt, _) in lines) {
+                for(src in lines) {
+                    val brand = src.brand; val amt = src.taxable
                     val share = if(sum > 0) amt / sum else 0.0
-                    val row = perBrand.getOrPut(brand) { mutableListOf(0.0, 0.0, 0.0, 0.0, 0.0) }
+                    val costEx = if(src.costEx >= 0.0) src.costEx
+                                 else cogs * share / (1.0 + src.rate / 100.0)
+                    val row = perBrand.getOrPut(brand) { mutableListOf(0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0) }
                     row[0] += amt
-                    row[1] += cogs * share
+                    row[1] += costEx
                     row[2] += sch.first * share
                     row[3] += sch.second * share
                     row[4] += sub * share
+                    row[5] += src.tax                       // output tax collected
+                    row[6] += cogs * share - costEx         // input credit on what it cost
                     perBill.getOrPut(brand) { mutableListOf() }.add(MarginBill(
                         ms, c.getString(4) ?: "", c.getString(5) ?: "", amt,
-                        amt - cogs * share + sch.first * share - sch.second * share - sub * share))
+                        amt - costEx + sch.first * share - sch.second * share - sub * share))
                 }
                 if(lines.isEmpty()) {
                     // no lines to read: fall back to the bill's own taxable figure, never its
                     // total, which carries the GST and is net of any exchange
-                    val row = perBrand.getOrPut("OTHER") { mutableListOf(0.0, 0.0, 0.0, 0.0, 0.0) }
+                    val row = perBrand.getOrPut("OTHER") { mutableListOf(0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0) }
                     row[0] += taxable; row[1] += cogs; row[2] += sch.first; row[3] += sch.second; row[4] += sub
                 }
             }
         }
     } catch(e: Exception) { noteLoadError("margin", e); throw e }
     val out = perBrand.map { (b, v) ->
-        MarginLine(b, v[0], v[1], v[2], v[3], v[4], perBill[b]?.sortedByDescending { it.ms } ?: emptyList())
+        MarginLine(b, v[0], v[1], v[2], v[3], v[4], perBill[b]?.sortedByDescending { it.ms } ?: emptyList(),
+            v.getOrElse(5) { 0.0 }, v.getOrElse(6) { 0.0 })
     }.sortedByDescending { it.sales }
     return MarginReport(out, bills, noCost, awaiting)
 }
@@ -12664,13 +12691,20 @@ fun saveInvoiceData(ctx: Context, ms: Long, isQuote: Boolean, invNo: String, dat
     for(i in items) { val g=i.qty*i.rate; val net=netAfterDiscount(g, i.discount, divisor); baseSum += net/(1+i.taxRate.coerceIn(0.0,100.0)/100.0) }
     val keep = if(baseSum > 0.0) calc.taxable / baseSum else 1.0
     val lines = JSONArray()
+    var cogsExGst = 0.0
     for(i in items) {
         val g = i.qty*i.rate; val net = netAfterDiscount(g, i.discount, divisor)
         val tr = i.taxRate.coerceIn(0.0,100.0); val base = net/(1+tr/100.0)
+        val lineCost = stockCostFor(stock, i) * i.qty
+        // The cost you paid the distributor carries their GST. That GST is a credit, not a cost,
+        // so the margin has to take it out - otherwise a profitable phone reads as a loss.
+        val lineCostEx = lineCost / (1.0 + tr/100.0)
+        cogsExGst += lineCostEx
         val o = JSONObject()
         o.put("desc", i.desc); o.put("hsn", i.hsn); o.put("qty", i.qty); o.put("rate", i.rate)
         o.put("serial", i.serial); o.put("unit", i.unit); o.put("discount", i.discount)
         o.put("taxRate", tr); o.put("taxable", base*keep); o.put("tax", (net-base)*keep)
+        o.put("cost", lineCost); o.put("costRate", tr); o.put("costExGst", lineCostEx)
         o.put("brand", i.brand); o.put("cls", i.cls)
         lines.put(o)
     }
@@ -12687,7 +12721,7 @@ fun saveInvoiceData(ctx: Context, ms: Long, isQuote: Boolean, invNo: String, dat
     cv.put("posState", placeOfSupplyOf(b.state, sel.state))
     cv.put("total", calc.grand); cv.put("taxable", calc.taxable); cv.put("cgst", calc.cgst); cv.put("sgst", calc.sgst)
     cv.put("igst", calc.igst); cv.put("tax", calc.totalTax); cv.put("interState", if(calc.interState) 1 else 0)
-    cv.put("cogs", cogs); cv.put("profit", calc.taxable - cogs); cv.put("paid", calc.paid); cv.put("balance", calc.balance)
+    cv.put("cogs", cogs); cv.put("profit", calc.taxable - cogsExGst); cv.put("paid", calc.paid); cv.put("balance", calc.balance)
     cv.put("bd", billDiscount); cv.put("exch", exchange); cv.put("cash", cash); cv.put("upi", upi); cv.put("card", card)
     cv.put("finance", finance); cv.put("seller", sj.toString()); cv.put("lines", lines.toString())
     // who did it and from which outlet: the basis of every later dispute
