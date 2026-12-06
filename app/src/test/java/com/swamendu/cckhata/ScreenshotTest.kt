@@ -152,6 +152,23 @@ class ScreenshotTest {
     // would show - the seller name prefilled from the buyer - is guarded in money_test.py
     // instead (test_the_trade_in_asks_the_right_question), so it cannot regress unseen.
 
+    // The matrix was refactored to render from a SQL grid instead of a loaded customer list.
+    // This is the only way to see that it still draws.
+    @Test
+    fun customersMatrix() {
+        compose.setContent {
+            MaterialTheme(colorScheme = AppColorScheme) { CrmScreen() }
+        }
+        compose.waitForIdle()
+        Thread.sleep(400)
+        compose.waitForIdle()
+        compose.onNodeWithTag("crmMatrixToggle").performClick()
+        compose.waitForIdle()
+        Thread.sleep(600)
+        compose.waitForIdle()
+        compose.onRoot().captureRoboImage("build/screenshots/8-customers-matrix.png")
+    }
+
     @Test
     fun settings() {
         compose.setContent {

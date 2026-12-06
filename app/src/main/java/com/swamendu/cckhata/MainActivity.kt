@@ -4773,7 +4773,7 @@ fun CrmScreen() {
                 }
             }
             Spacer(Modifier.weight(1f))
-            TextButton(onClick = { crmMatrix = !crmMatrix },
+            TextButton(onClick = { crmMatrix = !crmMatrix }, modifier = Modifier.testTag("crmMatrixToggle"),
                 contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)) {
                 Text(if(crmMatrix) "LIST" else "MATRIX", fontSize = 11.sp,
                     color = if(crmMatrix) Color(0xFF2E7D32) else Color(0xFF1A1A1A))
