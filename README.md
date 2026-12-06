@@ -61,7 +61,13 @@ PenKhata's memory phase and "PP-0.2" always means a port step.
 | | PP-8.3 | A literal \u20b9 on screen | done — `b29` |
 | | PP-8.4 | Credit notes netted into GSTR-1 and Reports | done — `b30` |
 | | PP-8.5 | The distributor's GST taken out of the cost, so margin is real and the ITC is shown | done — `b31` |
-| | PP-8.6 | Bills made before PP-8.5 recomputed once, filed months untouched | **current** |
+| | PP-8.6 | Bills made before PP-8.5 recomputed once, filed months untouched | done — `b32` |
+| PP-9 The audit | PP-9.1 | A collected trade-in comes out of stock, and a repair for the ones already collected | done — `b33` |
+| | PP-9.2 | The stock screen's ex-GST figure is computed, not a copy of the cost | done — `b33` |
+| | PP-9.3 | The sales report reads the line's taxable value | done — `b33` |
+| | PP-9.4 | An IMEI search no longer matches a quotation | done — `b33` |
+| | PP-9.5 | The ledger can no longer overwrite an entry in the same millisecond | done — `b33` |
+| | PP-9.6 | A payment-received flow that writes the ledger | **next** |
 | | PP-5.2 | A–Z jump strip, matrix money toggle and a due-by-age grid | pending |
 | PP-1 Platform | PP-1.1 | Edge-to-edge insets on every screen | pending |
 | | PP-1.2 | Predictive back | pending |

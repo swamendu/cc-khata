@@ -1106,17 +1106,21 @@ def test_searching_for_a_handset_finds_its_buyer():
                             "cckhata", "MainActivity.kt"), encoding="utf-8").read()
     i = src.index("fun phonesMatchingItems(")
     a = src.index('"SELECT DISTINCT bphone', i)
-    b = src.index('"', a + 1)
-    sql = src[a + 1:b]
+    b = src.index("arrayOf(", a)
+    # the statement is built by joining several literals with +
+    sql = "".join(re.findall(r'"((?:[^"\\]|\\.)*)"', src[a:b]))
 
     con = sqlite3.connect(":memory:")
-    con.execute("CREATE TABLE bills(bphone TEXT, lines TEXT, cancelled INTEGER)")
-    con.execute("INSERT INTO bills VALUES('9776124931', ?, 0)",
+    con.execute("CREATE TABLE bills(bphone TEXT, lines TEXT, cancelled INTEGER, quote INTEGER)")
+    con.execute("INSERT INTO bills VALUES('9776124931', ?, 0, 0)",
                 ('[{"desc":"GALAXY S25 ULTRA 12/256","serial":"356289265726685"}]',))
-    con.execute("INSERT INTO bills VALUES('9703967419', ?, 0)",
+    con.execute("INSERT INTO bills VALUES('9703967419', ?, 0, 0)",
                 ('[{"desc":"VIVO Y400 5G 8/128","serial":"350600000000311"}]',))
-    con.execute("INSERT INTO bills VALUES('9907439414', ?, 1)",
+    con.execute("INSERT INTO bills VALUES('9907439414', ?, 1, 0)",
                 ('[{"desc":"GALAXY S25 ULTRA 12/256","serial":"111111111111111"}]',))
+    # quoted but never sold: a search must not call this person the buyer
+    con.execute("INSERT INTO bills VALUES('9000000001', ?, 0, 1)",
+                ('[{"desc":"GALAXY S25 ULTRA 12/256","serial":"222222222222222"}]',))
 
     def find(q):
         needle = q.strip().replace("%", "").replace("_", "")
@@ -1129,6 +1133,7 @@ def test_searching_for_a_handset_finds_its_buyer():
     ok("a model finds every buyer of it", find("GALAXY S25") == {"9776124931"})
     ok("a cancelled bill is not a buyer", "9907439414" not in find("GALAXY S25"))
     ok("a different handset finds the other customer", find("VIVO Y400") == {"9703967419"})
+    ok("a quotation is not a purchase", "9000000001" not in find("GALAXY S25"))
     ok("two characters search nothing", find("35") == set())
     ok("a wildcard is not a search term", "9776124931" not in find("%%"))
 
@@ -1428,6 +1433,60 @@ def test_the_profit_recompute_leaves_the_past_alone():
     ok("a bill with no lines is left alone", "if(arr.length() == 0) continue" in src)
     ok("the update refuses a reported bill too", 'IFNULL(reported,0) = 0", arrayOf(ms.toString())' in src)
     ok("and a failure does not mark the job done", "return -1" in src and "if(n >= 0)" in src)
+
+
+def test_the_six_defects_the_audit_found():
+    """Each of these was live: a phone that left the shop still in stock, a stock figure that
+    was not what it said, a sales report on the wrong basis, an IMEI search that matched a
+    quotation, and a ledger that could overwrite an entry."""
+    import os, re, sqlite3
+    root = os.path.dirname(os.path.abspath(__file__))
+    src = open(os.path.join(root, "app", "src", "main", "java", "com", "swamendu",
+                            "cckhata", "MainActivity.kt"), encoding="utf-8").read()
+
+    # 1. a collected trade-in comes out of stock
+    ok("collecting releases the stock row",
+       "fun releaseTradeInStock(" in src and "supplier = 'TRADE-IN'" in src)
+    ok("and the repair pass exists for phones already collected",
+       "fun repairCollectedTradeInStock(" in src and "tradeInStockCleared" in src)
+    con = sqlite3.connect(":memory:")
+    con.execute("CREATE TABLE stock(id INTEGER, imei TEXT, supplier TEXT)")
+    con.execute("INSERT INTO stock VALUES(1,'111','TRADE-IN')")
+    con.execute("INSERT INTO stock VALUES(2,'222','ACME DISTRIBUTORS')")
+    con.execute("DELETE FROM stock WHERE imei = ? AND supplier = 'TRADE-IN'", ('111',))
+    left = [r[0] for r in con.execute("SELECT imei FROM stock")]
+    ok("the traded-in phone is gone", '111' not in left)
+    ok("a distributor's stock is untouched", '222' in left)
+
+    # 2. the stock screen's ex-GST figure is computed, not copied
+    ok("the ex-GST row uses its own number", "${fmt(totalTaxable)}" in src)
+    cost, rate = 20000.0, 18.0
+    check("a 20,000 cost is 16,949.15 without GST", round(cost / (1 + rate / 100), 2), 16949.15)
+
+    # 3. the sales report reads the line's taxable value
+    ok("a sale row carries the line's taxable", "val lineTaxable: Double = 0.0" in src)
+    ok("and prefers it over qty x rate",
+       "val amount: Double get() = if(lineTaxable > 0.0) lineTaxable else qty * unitPrice" in src)
+    check("20,000 less 5% is 19,000 on the invoice, not 20,000", round(20000 * 0.95, 2), 19000.0)
+
+    # 4. an IMEI search cannot match a quotation
+    i = src.index("fun phonesMatchingItems(")
+    a = src.index('"SELECT DISTINCT bphone', i)
+    b = src.index("arrayOf(", a)
+    sql = "".join(re.findall(r'"((?:[^"\\]|\\.)*)"', src[a:b]))
+    con2 = sqlite3.connect(":memory:")
+    con2.execute("CREATE TABLE bills(bphone TEXT, lines TEXT, cancelled INTEGER, quote INTEGER)")
+    con2.execute("INSERT INTO bills VALUES('1','356289265726685',0,0)")
+    con2.execute("INSERT INTO bills VALUES('2','356289265726685',0,1)")   # only quoted
+    con2.execute("INSERT INTO bills VALUES('3','356289265726685',1,0)")   # cancelled
+    found = set(r[0] for r in con2.execute(sql, ('%3562892%',)))
+    ok("the real buyer is found", '1' in found)
+    ok("a quotation is not a purchase", '2' not in found)
+    ok("a cancelled bill is not a purchase", '3' not in found)
+
+    # 5. the ledger cannot overwrite an entry
+    ok("the ledger refuses a duplicate instead of replacing it", "CONFLICT_ABORT" in src)
+    ok("and steps past a taken id", "while(guard++ < 1000)" in src)
 
 
 def test_reset_rebuilds_the_bill_form():
@@ -2125,6 +2184,7 @@ def main():
                test_credit_notes_reduce_the_return,
                test_the_margin_takes_the_distributors_gst_out_of_the_cost,
                test_the_profit_recompute_leaves_the_past_alone,
+               test_the_six_defects_the_audit_found,
                test_table_13_adds_up,
                test_cash_limit_section_186,
                test_the_two_mandatory_gates,

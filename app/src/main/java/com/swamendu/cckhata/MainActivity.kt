@@ -1933,6 +1933,16 @@ fun MainAppScreen() {
             }
         }
     }
+    // phones the vendor took before this build are still sitting in stock
+    LaunchedEffect(Unit) {
+        if(!prefBool(prefs, "tradeInStockCleared", false)) {
+            val n = withContext(Dispatchers.IO) { repairCollectedTradeInStock(ctx) }
+            if(n >= 0) {
+                prefs.edit().putBoolean("tradeInStockCleared", true).apply()
+                if(n > 0) Toast.makeText(ctx, n.toString() + " phone(s) already collected by a vendor came out of stock.", Toast.LENGTH_LONG).show()
+            }
+        }
+    }
     // one pass that turns "GALAXY A56 5G 12/256" into model + variant
     LaunchedEffect(Unit) {
         val moved = withContext(Dispatchers.IO) { splitVariantsOnce(ctx) }
@@ -4333,7 +4343,8 @@ fun phonesMatchingItems(ctx: Context, q: String): Set<String> {
     if (needle.length < 3) return out
     try {
         db(ctx).readableDatabase.rawQuery(
-            "SELECT DISTINCT bphone FROM bills WHERE IFNULL(cancelled,0) = 0 AND IFNULL(lines,'') LIKE ? LIMIT 500",
+            "SELECT DISTINCT bphone FROM bills WHERE IFNULL(cancelled,0) = 0 AND IFNULL(quote,0) = 0 " +
+            "AND IFNULL(lines,'') LIKE ? LIMIT 500",
             arrayOf("%" + needle + "%")).use { c -> while (c.moveToNext()) out.add(c.getString(0) ?: "") }
     } catch(e: Exception) { noteLoadError("serial search", e) }
     return out
@@ -7930,6 +7941,19 @@ fun PurchaseScreen(onDone: () -> Unit) {
     }
     val totalUnits = stock.sumOf { it.qty }
     val totalValue = stock.sumOf { it.cost * it.qty }
+    // "Taxable value (ex-GST)" printed the very same number as the cost above it, so it was not
+    // ex-GST at all. The cost you paid carries the distributor's GST; this takes it out at each
+    // model's own rate, and says 18% where no rate is known.
+    val skuRates by produceState(initialValue = emptyMap<String, Double>()) {
+        value = withContext(Dispatchers.IO) {
+            try { loadSkus(ctx).associate { it.model.trim().uppercase(Locale.ENGLISH) to it.gstRate } }
+            catch(e: Exception) { emptyMap() }
+        }
+    }
+    val totalTaxable = stock.sumOf { row ->
+        val r = (skuRates[row.model.trim().uppercase(Locale.ENGLISH)] ?: 18.0).coerceIn(0.0, 100.0)
+        row.cost * row.qty / (1.0 + r / 100.0)
+    }
     val lowCount = stock.count { it.qty <= 1 }
     Column(Modifier.padding(16.dp).verticalScroll(rememberScrollState())) {
         Text("STOCK", fontSize = 24.sp, fontWeight = FontWeight.Bold)
@@ -7953,7 +7977,7 @@ fun PurchaseScreen(onDone: () -> Unit) {
             Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween) { Text("Models"); Text("${stock.size}") }
             Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween) { Text("Units in hand"); Text("$totalUnits") }
             Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween) { Text("Cost value (what you paid)"); Text("\u20b9${fmt(totalValue)}") }
-            Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween) { Text("Taxable value (ex-GST)"); Text("\u20b9${fmt(totalValue)}") }
+            Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween) { Text("Taxable value (ex-GST)"); Text("\u20b9${fmt(totalTaxable)}") }
             Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween) { Text("MRP value (shelf price)"); Text("\u20b9${fmt(stock.sumOf { it.mrp * it.qty })}") }
             if(lowCount > 0) Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween) { Text("Low stock (1 or less)", color = Color.Red); Text("$lowCount", color = Color.Red) }
             val awaiting = pendingIdentCount(ctx)
@@ -10696,11 +10720,42 @@ fun allocateShare(total: Double, weights: List<Double>): List<Double> {
 }
 
 // The vendor has taken the phone and paid for it. This is the sale that the margin scheme taxes.
+// Taking a trade-in in puts a phone on the shelf; the vendor taking it away takes it off again.
+// Without this the shop counted the same handset for ever - units and stock value both inflated
+// by every phone it had already sold on.
+fun releaseTradeInStock(ctx: Context, imei: String): Int = try {
+    if(imei.isBlank()) 0
+    else db(ctx).writableDatabase.delete("stock", "imei = ? AND supplier = 'TRADE-IN'",
+        arrayOf(imei.trim()))
+} catch(e: Exception) { noteLoadError("trade-in stock release", e); 0 }
+
 fun markTradeInCollected(ctx: Context, id: Long, ms: Long, price: Double): Boolean = try {
     val cv = android.content.ContentValues()
     cv.put("resaleMs", ms); cv.put("resalePrice", price)
-    db(ctx).writableDatabase.update("trade_ins", cv, "id = ?", arrayOf(id.toString())) > 0
+    val done = db(ctx).writableDatabase.update("trade_ins", cv, "id = ?", arrayOf(id.toString())) > 0
+    if(done) {
+        // the phone has left the shop; the trade-in record is its history
+        try {
+            db(ctx).readableDatabase.rawQuery("SELECT IFNULL(imei,'') FROM trade_ins WHERE id = ?",
+                arrayOf(id.toString())).use { c -> if(c.moveToNext()) releaseTradeInStock(ctx, c.getString(0) ?: "") }
+        } catch(e: Exception) { noteLoadError("trade-in imei", e) }
+    }
+    done
 } catch(e: Exception) { noteLoadError("trade-in collect", e); false }
+
+// Phones already collected before this build are still sitting in stock. Clear them once.
+fun repairCollectedTradeInStock(ctx: Context): Int {
+    var n = 0
+    try {
+        val w = db(ctx).writableDatabase
+        val imeis = mutableListOf<String>()
+        w.rawQuery("SELECT IFNULL(imei,'') FROM trade_ins WHERE IFNULL(resaleMs,0) > 0", null).use { c ->
+            while(c.moveToNext()) { val im = c.getString(0) ?: ""; if(im.isNotBlank()) imeis.add(im.trim()) }
+        }
+        for(im in imeis) n += w.delete("stock", "imei = ? AND supplier = 'TRADE-IN'", arrayOf(im))
+    } catch(e: Exception) { noteLoadError("trade-in stock repair", e); return -1 }
+    return n
+}
 
 fun markTradeInsCollected(ctx: Context, trades: List<TradeIn>, ms: Long, total: Double): Int {
     if (trades.isEmpty()) return 0
@@ -10954,8 +11009,11 @@ fun loadGstr1(ctx: Context, fromMs: Long, toMs: Long): Gstr1 {
 // model, price band and day exactly like the register the shop already uses.
 data class SaleRow(val ms: Long, val day: String, val inv: String, val brand: String, val model: String,
                    val variant: String, val cls: String, val qty: Double, val unitPrice: Double,
-                   val serial: String = "", val skuCode: String = "") {
-    val amount: Double get() = qty * unitPrice
+                   val serial: String = "", val skuCode: String = "",
+                   // the line's own taxable value: after discount, before GST. Without it the
+                   // report added up tax-inclusive, undiscounted prices that tie to no invoice.
+                   val lineTaxable: Double = 0.0) {
+    val amount: Double get() = if(lineTaxable > 0.0) lineTaxable else qty * unitPrice
 }
 
 // "OPPO A6X 5G (4/128)" -> OPPO A6X 5G | 4/128 ;  "GALAXY A36 8/128" -> GALAXY A36 | 8/128
@@ -10988,7 +11046,7 @@ fun loadSalesRows(ctx: Context, fromMs: Long, toMs: Long): List<SaleRow> {
                     val cls = o.optString("cls")
                     val (model, variant) = splitModelVariant(desc)
                     out.add(SaleRow(ms, day, inv, brand.uppercase(Locale.ENGLISH), model, variant, cls, qty, rate,
-                        o.optString("serial"), o.optString("skuCode")))
+                        o.optString("serial"), o.optString("skuCode"), o.optDouble("taxable", 0.0)))
                 }
             }
         }
@@ -12798,10 +12856,22 @@ fun saveInvoiceData(ctx: Context, ms: Long, isQuote: Boolean, invNo: String, dat
     db(ctx).writableDatabase.insertWithOnConflict("bills", null, cv, android.database.sqlite.SQLiteDatabase.CONFLICT_REPLACE)
 }
 fun saveLedgerEntry(ctx: Context, e: LedgerEntry) {
+    val w = db(ctx).writableDatabase
+    // The id is a timestamp because the ledger is read in the order it was written. Two entries
+    // saved in the same millisecond used to REPLACE each other, so the first was lost in silence.
+    // Step past anything already taken, and refuse rather than overwrite.
+    var id = System.currentTimeMillis()
+    var guard = 0
+    while(guard++ < 1000) {
+        var taken = false
+        w.rawQuery("SELECT 1 FROM ledger WHERE id = ?", arrayOf(id.toString())).use { c -> if(c.moveToNext()) taken = true }
+        if(!taken) break
+        id++
+    }
     val cv = android.content.ContentValues()
-    cv.put("id", System.currentTimeMillis()); cv.put("date", e.date); cv.put("party", e.party)
+    cv.put("id", id); cv.put("date", e.date); cv.put("party", e.party)
     cv.put("type", e.type); cv.put("amt", e.amount); cv.put("descr", e.desc)
-    db(ctx).writableDatabase.insertWithOnConflict("ledger", null, cv, android.database.sqlite.SQLiteDatabase.CONFLICT_REPLACE)
+    w.insertWithOnConflict("ledger", null, cv, android.database.sqlite.SQLiteDatabase.CONFLICT_ABORT)
 }
 fun loadLedger(ctx: Context): List<LedgerEntry> {
     val l = mutableListOf<LedgerEntry>()
