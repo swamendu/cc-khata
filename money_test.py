@@ -1212,6 +1212,24 @@ def test_hsn_codes_in_one_cell():
     ok("a code that is too long is refused", codes("123456789012") == [])
 
 
+def test_the_version_never_looks_older_than_the_last_build():
+    """The build number leads the name, because the phase labels are not in release order.
+
+    PP-3.2.1 was built after PP-5.4 and looked like a step backwards. The b-number is the only
+    thing that always increases, so it goes first and it must equal versionCode.
+    """
+    import os, re
+    root = os.path.dirname(os.path.abspath(__file__))
+    src = open(os.path.join(root, "app", "build.gradle.kts"), encoding="utf-8").read()
+    code = int(re.search(r"versionCode = (\d+)", src).group(1))
+    name = re.search(r'versionName = "([^"]+)"', src).group(1)
+
+    ok("the build number is in the version name", "-b" + str(code) + "-" in name)
+    ok("and it leads, after the version", re.fullmatch(r"\d+\.\d+\.\d+-b\d+-PP[\d.]+", name) is not None)
+    ok("the phase is still named at the end", re.search(r"-PP[\d.]+$", name) is not None)
+    ok("the two cannot drift apart", "-b" + str(code) + "-" in name)
+
+
 def test_reset_rebuilds_the_bill_form():
     """A hand-written reset list drifts: nameLocked was never on it, so RESET left the buyer
     locked to a customer whose details it had just erased. This guards the shape of the fix,
@@ -1900,6 +1918,7 @@ def main():
                test_short_money_for_a_grid_cell,
                test_the_letter_strip_points_at_the_right_rows,
                test_hsn_codes_in_one_cell,
+               test_the_version_never_looks_older_than_the_last_build,
                test_table_13_adds_up,
                test_cash_limit_section_186,
                test_the_two_mandatory_gates,
