@@ -4712,7 +4712,7 @@ fun CrmScreen() {
             }}
         } else {
             Row(Modifier.fillMaxWidth().padding(top = 8.dp)) {
-                CrmTile("Customers", rows.size.toString(), Color(0xFF1A1A1A), Modifier.weight(1f))
+                CrmTile("Customers", agg.total.toString(), Color(0xFF1A1A1A), Modifier.weight(1f))
                 Spacer(Modifier.width(6.dp))
                 CrmTile("New this month", newCount.toString(), Color(0xFF1565C0), Modifier.weight(1f))
             }
