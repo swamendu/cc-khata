@@ -47,7 +47,8 @@ PenKhata's memory phase and "PP-0.2" always means a port step.
 | PP-5 Customers | PP-5.1 | Segment and sort dropdowns, Due reachable at last, Showing N of M, relative last-bill age | done — `1.0.0-PP5.1` |
 | PP-6 Trade-in | PP-6.1 | The dialog says who handed the phone over, and starts from the customer | done — `1.0.0-PP6.1` |
 | | PP-6.2 | Second-hand vendors as their own list, vendor and rate on the trade-in, trade-ins finally backed up | **current** |
-| | PP-6.3 | The trade-ins list: what each phone cost, the vendor rate, the margin, and who owes what | pending |
+| | PP-6.3 | The trade-ins list: cost, vendor rate, margin, and what is still in the drawer | done — `1.0.0-PP6.4` |
+| | PP-6.4 | Batch settlement: several phones for one lump sum, split exactly | done — `1.0.0-PP6.4` |
 | | PP-5.2 | A–Z jump strip, matrix money toggle and a due-by-age grid | pending |
 | PP-1 Platform | PP-1.1 | Edge-to-edge insets on every screen | pending |
 | | PP-1.2 | Predictive back | pending |

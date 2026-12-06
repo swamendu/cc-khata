@@ -893,6 +893,47 @@ def test_the_trade_in_asks_the_right_question():
        'tiImei = ""; tiModel = ""; tiSeller = ""; tiPhone = ""' in src)
 
 
+def test_a_lump_sum_splits_exactly():
+    """Mirrors allocateShare. A vendor pays one amount for several phones.
+
+    Every paisa must land on a phone: if the shares do not add up to the total, the trade-in
+    ledger and the cash book disagree and someone spends an evening looking for it.
+    """
+    def alloc(total, weights):
+        if not weights:
+            return []
+        w = [1.0] * len(weights) if sum(weights) <= 0 else weights
+        s = sum(w)
+        out, used = [], 0.0
+        for i in range(len(w)):
+            share = total - used if i == len(w) - 1 else round(total * w[i] / s, 2)
+            out.append(share)
+            used += share
+        return out
+
+    r = alloc(1000.0, [3000.0, 5000.0])
+    check("a thousand across two rates adds up", sum(r), 1000.0)
+    check("the bigger rate takes the bigger share", r[1], 625.0)
+    check("and the smaller takes the rest", r[0], 375.0)
+
+    r = alloc(100.0, [1.0, 1.0, 1.0])
+    check("three equal shares still add up", sum(r), 100.0)
+    check("two are rounded down", r[0], 33.33)
+    check("the last absorbs the rounding", r[2], 33.34)
+
+    r = alloc(500.0, [0.0, 0.0])
+    check("no rates at all splits equally", r[0], 250.0)
+
+    r = alloc(1000.0, [])
+    ok("no phones, no shares", r == [])
+
+    r = alloc(0.01, [1.0, 1.0])
+    check("a single paisa still lands somewhere", sum(r), 0.01)
+
+    r = alloc(38.0, [5000.0])
+    check("one phone takes the whole amount", r[0], 38.0)
+
+
 def test_reset_rebuilds_the_bill_form():
     """A hand-written reset list drifts: nameLocked was never on it, so RESET left the buyer
     locked to a customer whose details it had just erased. This guards the shape of the fix,
@@ -1572,6 +1613,7 @@ def main():
                test_the_default_rate_is_never_silent,
                test_how_long_ago,
                test_the_trade_in_asks_the_right_question,
+               test_a_lump_sum_splits_exactly,
                test_table_13_adds_up,
                test_cash_limit_section_186,
                test_the_two_mandatory_gates,

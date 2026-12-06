@@ -2038,6 +2038,7 @@ fun MainAppScreen() {
         "reports" -> GSTReportScreen()
         "history" -> BillsScreen()
         "customers" -> CrmScreen()
+        "tradeins" -> TradeInsScreen()
         "finance" -> FinanceScreen()
         "import" -> ImportScreen()
         "salesreport" -> SalesReportScreen()
@@ -2065,6 +2066,7 @@ fun MainAppScreen() {
                     "reports" to "Reports",
                     "history" to "Bills",
                     "customers" to "Customers",
+                    "tradeins" to "Trade-ins",
                     "finance" to "Finance",
                     "import" to "Import register",
                     "salesreport" to "Sales report",
@@ -4355,6 +4357,155 @@ fun CrmMatrix(rows: List<CustomerRow>, now: Long, onOpen: (String) -> Unit) {
 }
 
 // ---------------------------------------------------------------- CRM screen
+@Composable
+fun TradeInsScreen() {
+    val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var reload by remember { mutableStateOf(0) }
+    val trades by produceState(initialValue = emptyList<TradeIn>(), reload) {
+        value = withContext(Dispatchers.IO) { loadTradeIns(ctx) }
+    }
+    val vendors by produceState(initialValue = emptyList<Vendor>(), reload) {
+        value = withContext(Dispatchers.IO) { loadVendors(ctx) }
+    }
+    var filter by rememberSaveable { mutableStateOf("awaiting") }
+    var vendorId by rememberSaveable { mutableStateOf(0L) }
+    var selecting by remember { mutableStateOf(false) }
+    var picked by remember { mutableStateOf(setOf<Long>()) }
+    var settling by remember { mutableStateOf<List<TradeIn>>(emptyList()) }
+    var amount by remember { mutableStateOf("") }
+
+    val inDrawer = trades.filter { it.resaleMs <= 0L }
+    val collected = trades.filter { it.resaleMs > 0L }
+    val expected = inDrawer.sumOf { if (it.vendorRate > 0.0) it.vendorRate else 0.0 }
+    val actual = collected.sumOf { it.resalePrice }
+    val marginOnCollected = collected.sumOf { it.resalePrice - it.buyback }
+    val shown = when(filter) { "collected" -> collected; "all" -> trades; else -> inDrawer }
+        .filter { vendorId == 0L || it.vendorId == vendorId }
+        .sortedByDescending { it.ms }
+
+    if (settling.isNotEmpty()) {
+        val expectedNow = settling.sumOf { if (it.vendorRate > 0.0) it.vendorRate else it.buyback }
+        AlertDialog(
+            onDismissRequest = { settling = emptyList(); amount = "" },
+            title = { Text(if (settling.size == 1) "Collected by the vendor" else settling.size.toString() + " phones settled") },
+            text = { Column {
+                settling.take(4).forEach { Text(it.model, fontSize = 12.sp) }
+                if (settling.size > 4) Text("and " + (settling.size - 4) + " more", fontSize = 11.sp, color = Color.Gray)
+                Text("Paid to the customer: \u20b9" + inr(settling.sumOf { it.buyback }), fontSize = 11.sp, color = Color.Gray)
+                OutlinedTextField(amount, { amount = it.filter { ch -> ch.isDigit() || ch == '.' } },
+                    label = { Text("Amount the vendor paid \u20b9") },
+                    modifier = Modifier.fillMaxWidth().padding(top = 6.dp), singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
+                Text("Expected \u20b9" + inr(expectedNow) + ". Change it if the vendor settled for less.",
+                    fontSize = 10.sp, color = Color.Gray)
+            } },
+            confirmButton = { TextButton(onClick = {
+                val paid = amount.toDoubleOrNull() ?: expectedNow
+                scope.launch {
+                    withContext(Dispatchers.IO) { markTradeInsCollected(ctx, settling, System.currentTimeMillis(), paid) }
+                    settling = emptyList(); amount = ""; picked = emptySet(); selecting = false; reload++
+                }
+            }) { Text("SAVE") } },
+            dismissButton = { TextButton(onClick = { settling = emptyList(); amount = "" }) { Text("CANCEL") } })
+    }
+
+    LazyColumn(Modifier.padding(14.dp)) {
+        item {
+            Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
+                Text("TRADE-INS", fontSize = 22.sp, fontWeight = FontWeight.Bold)
+                if (inDrawer.isNotEmpty()) TextButton(onClick = { selecting = !selecting; picked = emptySet() }) {
+                    Text(if(selecting) "DONE" else "SETTLE", fontSize = 11.sp)
+                }
+            }
+            Text("Phones taken in trade, what they cost, and what the vendor owes for them.",
+                fontSize = 10.sp, color = Color.Gray)
+            Row(Modifier.fillMaxWidth().padding(top = 6.dp)) {
+                CrmTile("In the drawer", inDrawer.size.toString(), Color(0xFFB26A00), Modifier.weight(1f))
+                Spacer(Modifier.width(6.dp))
+                CrmTile("Expected", "\u20b9" + inr(expected), Color(0xFF2E7D32), Modifier.weight(1f))
+            }
+            Row(Modifier.fillMaxWidth().padding(top = 6.dp)) {
+                CrmTile("Collected", "\u20b9" + inr(actual), Color(0xFF1A1A1A), Modifier.weight(1f))
+                Spacer(Modifier.width(6.dp))
+                CrmTile("Margin", "\u20b9" + inr(marginOnCollected),
+                    if (marginOnCollected < 0) Color.Red else Color(0xFF2E7D32), Modifier.weight(1f))
+            }
+            Row(Modifier.fillMaxWidth().padding(top = 8.dp)) {
+                listOf("awaiting" to "In the drawer", "collected" to "Collected", "all" to "All").forEach { (id, label) ->
+                    val on = filter == id
+                    OutlinedButton(onClick = { filter = id }, modifier = Modifier.padding(end = 4.dp),
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                        colors = ButtonDefaults.outlinedButtonColors(containerColor = if(on) Color(0xFF2E7D32) else Color.Transparent)) {
+                        Text(label, fontSize = 10.sp, maxLines = 1, color = if(on) Color.White else Color.Black)
+                    }
+                }
+            }
+            if (vendors.isNotEmpty()) Row(Modifier.fillMaxWidth().padding(top = 6.dp).horizontalScroll(rememberScrollState())) {
+                OutlinedButton(onClick = { vendorId = 0L }, modifier = Modifier.padding(end = 4.dp),
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                    colors = ButtonDefaults.outlinedButtonColors(containerColor = if(vendorId == 0L) Color(0xFF2E7D32) else Color.Transparent)) {
+                    Text("All vendors", fontSize = 10.sp, color = if(vendorId == 0L) Color.White else Color.Black)
+                }
+                vendors.forEach { v ->
+                    OutlinedButton(onClick = { vendorId = v.id }, modifier = Modifier.padding(end = 4.dp),
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                        colors = ButtonDefaults.outlinedButtonColors(containerColor = if(vendorId == v.id) Color(0xFF2E7D32) else Color.Transparent)) {
+                        Text(v.name, fontSize = 10.sp, maxLines = 1, color = if(vendorId == v.id) Color.White else Color.Black)
+                    }
+                }
+            }
+            Divider(Modifier.padding(top = 6.dp))
+        }
+        if (shown.isEmpty()) item {
+            Text(if (trades.isEmpty()) "No trade-ins yet. They appear here when you record one on a bill."
+                 else "Nothing here.", fontSize = 13.sp, color = Color.Gray, modifier = Modifier.padding(top = 12.dp))
+        }
+        items(shown) { t ->
+            val done = t.resaleMs > 0L
+            Column(Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (selecting && !done) Checkbox(checked = picked.contains(t.id), onCheckedChange = { on ->
+                        picked = if(on) picked + t.id else picked - t.id
+                    })
+                    Column(Modifier.weight(1f)) {
+                        Text(t.model, fontSize = 13.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+                        Text(t.imei + "  \u00b7  " + SimpleDateFormat("dd-MMM", Locale.ENGLISH).format(Date(t.ms)),
+                            fontSize = 10.sp, color = Color.Gray, maxLines = 1)
+                    }
+                    if (done) Text("COLLECTED", fontSize = 9.sp, fontWeight = FontWeight.Bold, color = Color(0xFF2E7D32))
+                }
+                Row(Modifier.fillMaxWidth().padding(top = 2.dp), Arrangement.SpaceBetween) {
+                    Text("paid \u20b9" + inr(t.buyback), fontSize = 10.sp, color = Color.Gray)
+                    Text(if (t.vendorRate > 0.0) "vendor \u20b9" + inr(t.vendorRate) else "no vendor rate",
+                        fontSize = 10.sp, color = if (t.vendorRate > 0.0) Color(0xFF1A1A1A) else Color(0xFFB26A00))
+                    Text(if (done) "got \u20b9" + inr(t.resalePrice)
+                         else "margin \u20b9" + inr((if (t.vendorRate > 0.0) t.vendorRate else 0.0) - t.buyback),
+                        fontSize = 10.sp, fontWeight = FontWeight.Bold,
+                        color = if (done) Color(0xFF1A1A1A) else Color(0xFF2E7D32))
+                }
+                if (!done && !selecting) TextButton(onClick = {
+                    settling = listOf(t)
+                    amount = (if (t.vendorRate > 0.0) t.vendorRate else t.buyback).toString()
+                }, contentPadding = PaddingValues(horizontal = 0.dp, vertical = 0.dp)) {
+                    Text("MARK COLLECTED", fontSize = 10.sp)
+                }
+            }
+            Divider(color = Color(0x14000000))
+        }
+        if (selecting && picked.isNotEmpty()) item {
+            Button(onClick = {
+                val sel = shown.filter { picked.contains(it.id) }
+                settling = sel
+                amount = sel.sumOf { if (it.vendorRate > 0.0) it.vendorRate else it.buyback }.toString()
+            }, modifier = Modifier.fillMaxWidth().padding(top = 10.dp)) {
+                Text("SETTLE " + picked.size + " PHONE(S)")
+            }
+        }
+        item { Spacer(Modifier.height(50.dp)) }
+    }
+}
+
 @Composable
 fun CrmScreen() {
     val ctx = LocalContext.current
@@ -10193,6 +10344,39 @@ fun tradeInBuyback(ctx: Context, imei: String): Double {
         db(ctx).readableDatabase.rawQuery("SELECT IFNULL(buyback,0) FROM trade_ins WHERE imei = ? LIMIT 1",
             arrayOf(k)).use { c -> if(c.moveToNext()) c.getDouble(0) else 0.0 }
     } catch(e: Exception) { 0.0 }
+}
+
+// A vendor pays one amount for several phones. Split it in proportion to what each was
+// expected to fetch, and give the rounding to the last one, so the parts add up to the whole
+// exactly - a paisa that vanishes is a set of books that will not reconcile.
+fun allocateShare(total: Double, weights: List<Double>): List<Double> {
+    if (weights.isEmpty()) return emptyList()
+    val w = if (weights.sum() <= 0.0) weights.map { 1.0 } else weights
+    val sum = w.sum()
+    val out = mutableListOf<Double>()
+    var used = 0.0
+    for (i in w.indices) {
+        val share = if (i == w.size - 1) total - used
+                    else Math.round(total * w[i] / sum * 100.0) / 100.0
+        out.add(share)
+        used += share
+    }
+    return out
+}
+
+// The vendor has taken the phone and paid for it. This is the sale that the margin scheme taxes.
+fun markTradeInCollected(ctx: Context, id: Long, ms: Long, price: Double): Boolean = try {
+    val cv = android.content.ContentValues()
+    cv.put("resaleMs", ms); cv.put("resalePrice", price)
+    db(ctx).writableDatabase.update("trade_ins", cv, "id = ?", arrayOf(id.toString())) > 0
+} catch(e: Exception) { noteLoadError("trade-in collect", e); false }
+
+fun markTradeInsCollected(ctx: Context, trades: List<TradeIn>, ms: Long, total: Double): Int {
+    if (trades.isEmpty()) return 0
+    val shares = allocateShare(total, trades.map { if (it.vendorRate > 0.0) it.vendorRate else it.buyback })
+    var n = 0
+    trades.forEachIndexed { i, t -> if (markTradeInCollected(ctx, t.id, ms, shares[i])) n++ }
+    return n
 }
 
 fun loadVendors(ctx: Context): List<Vendor> {
