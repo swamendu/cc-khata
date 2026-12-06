@@ -9802,7 +9802,7 @@ fun loadMargin(ctx: Context, fromMs: Long, toMs: Long): MarginReport {
             arrayOf(fromMs.toString(), toMs.toString())).use { c ->
             while(c.moveToNext()) {
                 bills++
-                val ms = c.getLong(0); val total = c.getDouble(1); val cogs = c.getDouble(2)
+                val ms = c.getLong(0); val taxable = c.getDouble(1); val cogs = c.getDouble(2)
                 if(cogs <= 0.004) noCost++
                 val arr = try { org.json.JSONArray(c.getString(3) ?: "[]") } catch(e: Exception) { org.json.JSONArray() }
                 val lines = mutableListOf<Triple<String, Double, Double>>()   // brand, amount, share
