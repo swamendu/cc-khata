@@ -1,0 +1,28 @@
+# A sample of rows copied verbatim from the published GST rate schedule for goods
+# (Notification 9/2025-Central Tax (Rate) as amended), the same file a CA would send.
+# Not the whole schedule - 25 rows, chosen because they carry every shape that breaks a
+# naive parser: several codes in one cell, a code printed with spaces, a code with an
+# "Except" qualifier, a chapter number, and a phrase instead of a code.
+hsn,description,gst_rate_percent,cgst_percent,sgst_percent,igst_percent,schedule,serial_no,amended_by,source
+"0101 21 00, 0101 29",Live horses,5,2.5,2.5,5,I,1,,Notification 9/2025-Central Tax (Rate)
+"0202, 0203, 0204, 0205, 0206, 0207, 0208, 0209, 0210","All goods, other than fresh or chilled, pre-packaged and labelled",5,2.5,2.5,5,I,2,,Notification 9/2025-Central Tax (Rate)
+"0303, 0304, 0305, 0306, 0307, 0308, 0309","All goods, other than fresh or chilled, pre-packaged and labelled",5,2.5,2.5,5,I,3,,Notification 9/2025-Central Tax (Rate)
+0402,"Milk and cream, concentrated or containing added sugar or other sweetening matter, including condensed milk",5,2.5,2.5,5,I,4,,Notification 9/2025-Central Tax (Rate)
+0403,"Yoghurt; Cream, kephir and other fermented or acidified milk and cream",5,2.5,2.5,5,I,5,,Notification 9/2025-Central Tax (Rate)
+0404,"Whey, whether or not concentrated",5,2.5,2.5,5,I,6,,Notification 9/2025-Central Tax (Rate)
+0405,"Butter and other fats and oils derived from milk, including ghee; dairy spreads",5,2.5,2.5,5,I,7,,Notification 9/2025-Central Tax (Rate)
+0406,"Cheese, other than chena or paneer",5,2.5,2.5,5,I,8,,Notification 9/2025-Central Tax (Rate)
+0409,"Natural honey, pre-packaged and labelled",5,2.5,2.5,5,I,10,,Notification 9/2025-Central Tax (Rate)
+0502,"Pigs', hogs' or boars' bristles and hair",5,2.5,2.5,5,I,12,,Notification 9/2025-Central Tax (Rate)
+0504,"All goods, other than fresh or chilled, pre-packaged and labelled",5,2.5,2.5,5,I,13,,Notification 9/2025-Central Tax (Rate)
+0507 (Except 050790),"Ivory, tortoise-shell, whalebone and whalebone hair, horns, unworked",5,2.5,2.5,5,I,15,,Notification 9/2025-Central Tax (Rate)
+0508,"Coral and similar materials, unworked",5,2.5,2.5,5,I,16,,Notification 9/2025-Central Tax (Rate)
+0510,"Ambergris, castoreum, civet and musk",5,2.5,2.5,5,I,17,,Notification 9/2025-Central Tax (Rate)
+0511,"Animal products not elsewhere specified or included",5,2.5,2.5,5,I,18,,Notification 9/2025-Central Tax (Rate)
+07,"Herb, bark, dry plant, dry root, commonly known as jaribooti and dry flower",5,2.5,2.5,5,I,19,,Notification 9/2025-Central Tax (Rate)
+0713,"Dried leguminous vegetables, shelled",5,2.5,2.5,5,I,20,,Notification 9/2025-Central Tax (Rate)
+0714,"Manioc, arrowroot, salep, Jerusalem artichokes",5,2.5,2.5,5,I,21,,Notification 9/2025-Central Tax (Rate)
+1001,"Wheat and meslin, pre-packaged and labelled",5,2.5,2.5,5,I,43,,Notification 9/2025-Central Tax (Rate)
+1006,"Rice, pre-packaged and labelled",5,2.5,2.5,5,I,48,,Notification 9/2025-Central Tax (Rate)
+30 or any Chapter,"All Drugs and medicines including their salts and esters and diagnostic test kits",5,2.5,2.5,5,I,226,,Notification 9/2025-Central Tax (Rate)
+3605 00 10,All goods,5,2.5,2.5,5,I,256,,Notification 9/2025-Central Tax (Rate)

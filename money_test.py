@@ -1181,6 +1181,37 @@ def test_the_letter_strip_points_at_the_right_rows():
     ok("it scrolls by item index", "listState.animateScrollToItem(idx)" in src)
 
 
+def test_hsn_codes_in_one_cell():
+    """Mirrors hsnCodesIn. A published rate row covers several codes at once.
+
+    "0202, 0203, ... 0210" is nine codes; "0101 21 00, 0101 29" is two, printed with spaces
+    inside each. Taking the digits of the whole cell gave one long number and threw the row away -
+    which in a real schedule is most of the file.
+    """
+    import re
+
+    def codes(cell):
+        cut = re.search(r"\b(except|other than|excluding)\b", cell, re.I)
+        if cut:
+            cell = cell[:cut.start()]
+        out = []
+        for g in re.split(r"[,;&]", cell):
+            d = "".join(ch for ch in g if ch.isdigit())
+            if 2 <= len(d) <= 8 and d not in out:
+                out.append(d)
+        return out
+
+    ok("nine codes in one cell", codes("0202, 0203, 0204, 0205, 0206, 0207, 0208, 0209, 0210")
+       == ["0202", "0203", "0204", "0205", "0206", "0207", "0208", "0209", "0210"])
+    ok("spaces inside a code are not separators", codes("0101 21 00, 0101 29") == ["01012100", "010129"])
+    ok("an eight digit code printed in groups", codes("3605 00 10") == ["36050010"])
+    ok("the excepted code is dropped", codes("0507 (Except 050790)") == ["0507"])
+    ok("a chapter number alone", codes("07") == ["07"])
+    ok("a phrase with a chapter number", codes("30 or any Chapter") == ["30"])
+    ok("an empty cell", codes("") == [])
+    ok("a code that is too long is refused", codes("123456789012") == [])
+
+
 def test_reset_rebuilds_the_bill_form():
     """A hand-written reset list drifts: nameLocked was never on it, so RESET left the buyer
     locked to a customer whose details it had just erased. This guards the shape of the fix,
@@ -1868,6 +1899,7 @@ def main():
                test_searching_for_a_handset_finds_its_buyer,
                test_short_money_for_a_grid_cell,
                test_the_letter_strip_points_at_the_right_rows,
+               test_hsn_codes_in_one_cell,
                test_table_13_adds_up,
                test_cash_limit_section_186,
                test_the_two_mandatory_gates,

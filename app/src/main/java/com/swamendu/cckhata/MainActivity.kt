@@ -10391,21 +10391,48 @@ fun parseCsv(text: String): List<List<String>> {
     return rows
 }
 
+// A rate row covers several codes at once: "0202, 0203, ... 0210" or "0101 21 00, 0101 29".
+// Taking the digits of the whole cell produced one long number and threw the row away, which in
+// a real schedule is most of the file. Codes are separated by commas, and the spaces inside a
+// code are just how it is printed.
+fun hsnCodesIn(cellRaw: String): List<String> {
+    var cell = cellRaw
+    // "0507 (Except 050790)" means 0507 but not 050790, so stop reading at the qualifier
+    val cut = Regex("(?i)\\b(except|other than|excluding)\\b").find(cell)
+    if (cut != null) cell = cell.substring(0, cut.range.first)
+    return cell.split(",", ";", "&")
+        .map { g -> g.filter { it.isDigit() } }
+        .filter { it.length in 2..8 }
+        .distinct()
+}
+
 fun parseHsnTable(table: List<List<String>>): HsnParse {
     fun clean(s: String) = s.replace("\uFEFF", "").trim().trim('"').trim()
+    // "gst_rate_percent" and "GST Rate (%)" are the same column, so the punctuation is
+    // flattened before anything is compared
+    fun norm(s: String) = clean(s).lowercase().replace("_", " ").replace("-", " ")
+        .replace("%", " ").replace(Regex("\\s+"), " ").trim()
+    // CGST, SGST, IGST and cess are halves of the rate or additions to it, never the rate itself
+    fun isComponent(s: String) = s.contains("cgst") || s.contains("sgst") || s.contains("igst") ||
+                                 s.contains("utgst") || s.contains("cess")
     var hsnCol = -1; var rateCol = -1; var headerAt = -1
+    var sawComponentsOnly = false
     for ((i, row) in table.withIndex()) {
-        val cells = row.map { clean(it).lowercase() }
+        val cells = row.map { norm(it) }
         val h = cells.indexOfFirst { it == "hsn" || it == "hsn code" || it == "hsn/sac" || it.startsWith("hsn ") }
         // a column actually called Rate or GST wins over anything that merely mentions tax,
         // otherwise "Taxable Value" would be read as the rate
-        val rNamed = cells.indexOfFirst { it == "rate" || it.startsWith("rate") || it == "gst" || it == "gst %" ||
-                                           it == "gst rate" || it == "tax rate" || it.contains("gst rate") }
-        val rLoose = cells.indexOfFirst { it.contains("gst") || it.contains("tax") || it.contains("%") }
+        val rNamed = cells.indexOfFirst { !isComponent(it) && (it == "rate" || it.startsWith("rate") || it == "gst" ||
+                                           it == "gst rate" || it == "tax rate" || it.contains("gst rate") ||
+                                           it.contains("total rate")) }
+        val rLoose = cells.indexOfFirst { !isComponent(it) && (it.contains("gst") || it.contains("tax")) }
         val r = if (rNamed >= 0) rNamed else rLoose
+        if (h >= 0 && r < 0 && cells.any { isComponent(it) }) sawComponentsOnly = true
         if (h >= 0 && r >= 0 && h != r) { hsnCol = h; rateCol = r; headerAt = i; break }
     }
-    if (headerAt < 0) return HsnParse(emptyList(), 0, "No HSN and Rate columns in that file. The header row must name them.")
+    if (headerAt < 0) return HsnParse(emptyList(), 0, if (sawComponentsOnly)
+        "That file splits the rate into CGST and SGST columns. Import the one that carries the total GST."
+        else "No HSN and Rate columns in that file. The header row must name them.")
     val out = LinkedHashMap<String, HsnRow>()
     var skipped = 0
     for (i in headerAt + 1 until table.size) {
@@ -10413,11 +10440,11 @@ fun parseHsnTable(table: List<List<String>>): HsnParse {
         val codeRaw = clean(row.getOrNull(hsnCol) ?: "")
         val rateRaw = clean(row.getOrNull(rateCol) ?: "")
         if (codeRaw.isBlank() && rateRaw.isBlank()) continue
-        val code = codeRaw.filter { it.isDigit() }
         val rate = rateRaw.replace("%", "").trim().toDoubleOrNull()
-        if (code.length !in 2..8 || rate == null || rate < 0.0 || rate > 100.0) { skipped++; continue }
+        val codes = hsnCodesIn(codeRaw)
+        if (codes.isEmpty() || rate == null || rate < 0.0 || rate > 100.0) { skipped++; continue }
         // a later row for the same code is a correction, so it replaces the earlier one
-        out[code] = HsnRow(code, rate, i + 1)
+        codes.forEach { code -> out[code] = HsnRow(code, rate, i + 1) }
     }
     if (out.isEmpty()) return HsnParse(emptyList(), skipped, "No usable rows in that file: " + skipped + " skipped.")
     return HsnParse(out.values.toList(), skipped, null)
