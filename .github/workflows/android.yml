@@ -113,7 +113,13 @@ jobs:
     # reach can still be looked at. Runs after the APK is uploaded: a screenshot failure must
     # not cost the build, but it must still fail the run rather than pass quietly.
     - name: Screenshots (Roborazzi)
-      run: gradle recordRoborazziDebug --no-daemon
+      # The Robolectric native-runtime jar fails to transform now and then on a cold cache.
+      # One retry for that; a real test failure fails twice and still fails the run.
+      run: |
+        gradle recordRoborazziDebug --no-daemon || {
+          echo "retrying once: the Robolectric jar transform is known to fail on a cold cache"
+          gradle recordRoborazziDebug --no-daemon
+        }
 
     - name: Upload screenshots
       if: always()
