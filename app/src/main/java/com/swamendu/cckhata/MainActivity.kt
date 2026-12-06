@@ -4735,7 +4735,9 @@ fun CrmScreen() {
             // still reading: the skeleton stands alone, and no empty state is claimed until we know
             item { SkeletonRows(8) }
         } else if(crmMatrix && rows.isNotEmpty()) {
-            item { CrmMatrix(rows, now) { phone -> openPhone = phone } }
+            // shown, not rows: the header says "Showing 1290 of 1800", and a grid that
+            // silently counted all 1800 contradicted it on the same screen
+            item { CrmMatrix(shown, now) { phone -> openPhone = phone } }
         } else if(rows.isEmpty() && custLoaded) {
             item { Column {
                 Text("No customers yet.", fontSize = 13.sp, color = Color.Gray, modifier = Modifier.padding(top = 12.dp))
@@ -4796,6 +4798,25 @@ fun agoLabel(ms: Long, now: Long = System.currentTimeMillis()): String {
 }
 
 @Composable
+// A financed bill stores FINANCE|lender|tenure|emi|disbursed|loanId, and some older bills carry
+// an extra empty field. Printed raw it reads "Finance FINANCE||IDFC First Bank|24|4389|91786|...",
+// which is a database row, not a sentence. Blank fields are dropped, which normalises both shapes.
+fun financeLabel(raw: String): String {
+    val t = raw.trim()
+    if (t.isBlank()) return ""
+    val p = t.split("|").map { it.trim() }
+    if (p[0] != "FINANCE") return t
+    val f = p.drop(1).filter { it.isNotBlank() }
+    if (f.isEmpty()) return "Finance"
+    val bits = mutableListOf<String>()
+    f.getOrNull(0)?.let { bits.add(it) }
+    f.getOrNull(1)?.let { if (it != "0") bits.add(it + " months") }
+    f.getOrNull(2)?.let { val v = it.toDoubleOrNull(); if (v != null && v > 0.0) bits.add("EMI \u20b9" + inr(v)) }
+    f.getOrNull(3)?.let { val v = it.toDoubleOrNull(); if (v != null && v > 0.0) bits.add("disbursed \u20b9" + inr(v)) }
+    f.getOrNull(4)?.let { bits.add("loan " + it) }
+    return "Finance" + (if (bits.isEmpty()) "" else " \u00b7 " + bits.joinToString(" \u00b7 "))
+}
+
 fun CustomerRowView(r: CustomerRow, onClick: () -> Unit) {
     Row(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(vertical = 7.dp), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
@@ -4928,7 +4949,7 @@ fun CustomerPage(phone: String, prefs: android.content.SharedPreferences, onBack
                 if(b.cash > 0.5) modes.add("Cash " + inr(b.cash))
                 if(b.upi > 0.5) modes.add("UPI " + inr(b.upi))
                 if(b.card > 0.5) modes.add("Card " + inr(b.card))
-                if(b.finance.isNotBlank()) modes.add("Finance " + b.finance)
+                if(b.finance.isNotBlank()) modes.add(financeLabel(b.finance))
                 Text((if(modes.isEmpty()) "No payment recorded" else modes.joinToString("  \u00b7  ")) +
                      (if(b.balance > 0.5) "   DUE \u20b9" + inr(b.balance) else ""),
                     fontSize = 10.sp, color = if(b.balance > 0.5) Color.Red else Color(0xFF2E7D32), maxLines = 2)

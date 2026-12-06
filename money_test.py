@@ -934,6 +934,52 @@ def test_a_lump_sum_splits_exactly():
     check("one phone takes the whole amount", r[0], 38.0)
 
 
+def test_a_finance_line_reads_as_a_sentence():
+    """Mirrors financeLabel. The record is FINANCE|lender|tenure|emi|disbursed|loanId.
+
+    Printed raw it is 'Finance FINANCE||IDFC First Bank|24|4389|91786|40626618' - a database
+    row on the customer's history. Blank fields are dropped, which also normalises the older
+    seven-field shape onto the six-field one.
+    """
+    def label(raw):
+        t = raw.strip()
+        if not t:
+            return ""
+        p = [x.strip() for x in t.split("|")]
+        if p[0] != "FINANCE":
+            return t
+        f = [x for x in p[1:] if x]
+        if not f:
+            return "Finance"
+        bits = []
+        if len(f) > 0: bits.append(f[0])
+        if len(f) > 1 and f[1] != "0": bits.append(f[1] + " months")
+        if len(f) > 2:
+            try:
+                if float(f[2]) > 0: bits.append("EMI \u20b9" + f[2])
+            except ValueError: pass
+        if len(f) > 3:
+            try:
+                if float(f[3]) > 0: bits.append("disbursed \u20b9" + f[3])
+            except ValueError: pass
+        if len(f) > 4: bits.append("loan " + f[4])
+        return "Finance" + ("" if not bits else " \u00b7 " + " \u00b7 ".join(bits))
+
+    six = label("FINANCE|IDFC First Bank|24|4389|91786|40626618")
+    seven = label("FINANCE||IDFC First Bank|24|4389|91786|40626618")
+    ok("the six field shape reads in words", six.startswith("Finance \u00b7 IDFC First Bank"))
+    ok("and so does the older seven field shape", six == seven)
+    ok("the pipes are gone", "|" not in six)
+    ok("the lender survives", "IDFC First Bank" in six)
+    ok("the tenure is in months", "24 months" in six)
+    ok("the EMI survives", "EMI" in six and "4389" in six)
+    ok("the loan number survives", "40626618" in six)
+    ok("a bare tag says just Finance", label("FINANCE") == "Finance")
+    ok("an empty record says nothing", label("") == "")
+    ok("a zero tenure is not printed", "0 months" not in label("FINANCE|IDFC|0|0|0|X"))
+    ok("a non finance string is left alone", label("CASH") == "CASH")
+
+
 def test_reset_rebuilds_the_bill_form():
     """A hand-written reset list drifts: nameLocked was never on it, so RESET left the buyer
     locked to a customer whose details it had just erased. This guards the shape of the fix,
@@ -1614,6 +1660,7 @@ def main():
                test_how_long_ago,
                test_the_trade_in_asks_the_right_question,
                test_a_lump_sum_splits_exactly,
+               test_a_finance_line_reads_as_a_sentence,
                test_table_13_adds_up,
                test_cash_limit_section_186,
                test_the_two_mandatory_gates,
