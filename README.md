@@ -54,7 +54,7 @@ PenKhata's memory phase and "PP-0.2" always means a port step.
 | | PP-7.3 | The aggregate query bound its parameters in the wrong order; every band was wrong | done — `1.0.0-PP7.3` |
 | | PP-5.2 | Matrix shows money as well as counts | **current** |
 | | PP-5.3 | Search by IMEI or model finds who bought it | **current** |
-| | PP-5.4 | The A–Z jump strip | pending |
+| | PP-5.4 | The A–Z jump strip down the right edge | **current** |
 | | PP-5.2 | A–Z jump strip, matrix money toggle and a due-by-age grid | pending |
 | PP-1 Platform | PP-1.1 | Edge-to-edge insets on every screen | pending |
 | | PP-1.2 | Predictive back | pending |

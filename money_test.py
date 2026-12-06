@@ -1074,9 +1074,10 @@ def test_the_customer_grid_query_counts_the_right_people():
     con.execute("INSERT INTO customers VALUES('4','D',?,?)", (now - 2 * day, now - 5 * day))
     con.execute("INSERT INTO bills VALUES(?,?,?,?,0,0)", (now - 5 * day, '4', 60000.0, 0.0))
 
-    cells, total, new, repeat, dormant = {}, 0, 0, 0, 0
+    cells, money, total, new, repeat, dormant = {}, {}, 0, 0, 0, 0
     for band, rec, n, rep, nw, dorm, due, owe, value in con.execute(sql):
         cells[(band, rec)] = n
+        money[(band, rec)] = value
         total += n; repeat += rep; new += nw; dormant += dorm
 
     check("every customer is counted once", total, 4)
@@ -1087,6 +1088,10 @@ def test_the_customer_grid_query_counts_the_right_people():
     check("two bought for the first time this month", new, 2)
     check("nobody has two bills yet", repeat, 0)
     check("one is dormant", dormant, 1)
+    # the ninth column carries the money in the cell, which the MONEY view shows
+    check("the top left cell holds a lakh and a half", money.get((0, 0)), 150000.0)
+    check("the second band holds sixty thousand", money.get((1, 0)), 60000.0)
+    check("the empty cell holds nothing", money.get((4, 4)) or 0.0, 0.0)
 
 
 def test_searching_for_a_handset_finds_its_buyer():
@@ -1141,6 +1146,39 @@ def test_short_money_for_a_grid_cell():
     ok("small change", short(850.0) == "850")
     ok("zero", short(0.0) == "0")
     ok("a round lakh", short(100000.0) == "1.0L")
+
+
+def test_the_letter_strip_points_at_the_right_rows():
+    """Mirrors the offset arithmetic behind the A-to-Z strip.
+
+    Item 0 is the header card, item 1 the load-error note, then each letter costs one header row
+    plus one row per customer under it - capped at 120, because that is what the list renders.
+    An off-by-one here scrolls to the wrong letter and nothing else would notice.
+    """
+    def letter_at(groups):
+        m, at = {}, 2
+        for letter, people in groups:
+            m[letter] = at
+            at += 1 + min(len(people), 120)
+        return m
+
+    m = letter_at([("A", [1, 2, 3]), ("B", [1]), ("C", [])])
+    check("A starts after the two fixed items", m["A"], 2)
+    check("B follows A's header and its three rows", m["B"], 6)
+    check("C follows B's header and its one row", m["C"], 8)
+
+    big = letter_at([("A", list(range(200))), ("B", [1])])
+    check("the 120 cap is counted, not the true size", big["B"], 2 + 1 + 120)
+
+    # the same arithmetic the Kotlin does, read from the source, must still be a 2 and a 1 + size
+    import os
+    root = os.path.dirname(os.path.abspath(__file__))
+    src = open(os.path.join(root, "app", "src", "main", "java", "com", "swamendu",
+                            "cckhata", "MainActivity.kt"), encoding="utf-8").read()
+    ok("the strip is built from the list's own grouping", "val letterAt = LinkedHashMap<String, Int>()" in src)
+    ok("and starts after the two fixed items", "var at = 2" in src)
+    ok("counting a header and its rows", "at += 1 + people.sortedByDescending { it.spend }.take(120).size" in src)
+    ok("it scrolls by item index", "listState.animateScrollToItem(idx)" in src)
 
 
 def test_reset_rebuilds_the_bill_form():
@@ -1829,6 +1867,7 @@ def main():
                test_the_customer_grid_query_counts_the_right_people,
                test_searching_for_a_handset_finds_its_buyer,
                test_short_money_for_a_grid_cell,
+               test_the_letter_strip_points_at_the_right_rows,
                test_table_13_adds_up,
                test_cash_limit_section_186,
                test_the_two_mandatory_gates,

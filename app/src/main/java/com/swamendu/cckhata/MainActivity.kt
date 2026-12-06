@@ -4740,7 +4740,24 @@ fun CrmScreen() {
         return
     }
 
-    LazyColumn(Modifier.padding(14.dp)) {
+        // The A-to-Z strip needs to know where each letter's header sits in the list: the header
+    // card (0), the load-error note (1), then one item per letter and one per customer under it.
+    // If that offset is wrong the strip scrolls to the wrong letter, so it is computed from the
+    // same values the list itself renders.
+    val azMode = !crmMatrix && seg == "all" && q.isBlank() && sort == "default"
+    val byLetter = if (!azMode) emptyList() else
+        shown.groupBy { if(it.name.isBlank()) "#" else it.name.trim().first().uppercase() }
+            .toList().sortedBy { it.first }
+    val letterAt = LinkedHashMap<String, Int>()
+    var at = 2
+    byLetter.forEach { (letter, people) ->
+        letterAt[letter] = at
+        at += 1 + people.sortedByDescending { it.spend }.take(120).size
+    }
+    val listState = rememberLazyListState()
+
+    Box(Modifier.fillMaxSize()) {
+    LazyColumn(state = listState, modifier = Modifier.padding(14.dp)) {
         item { Column {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Text("CUSTOMERS", fontSize = 24.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
@@ -4866,8 +4883,6 @@ fun CrmScreen() {
                 color = Color.Gray, modifier = Modifier.padding(top = 12.dp)) }
         } else if(seg == "all" && q.isBlank() && sort == "default") {
             // A to Z, with the biggest spenders first inside each letter
-            val byLetter = shown.groupBy { if(it.name.isBlank()) "#" else it.name.trim().first().uppercase() }
-                .toList().sortedBy { it.first }
             byLetter.forEach { (letter, people) ->
                 item { Text(letter, fontSize = 12.sp, fontWeight = FontWeight.Bold, color = Color(0xFF465046),
                     modifier = Modifier.fillMaxWidth().background(Color(0xFFE8EDE8)).padding(vertical = 5.dp, horizontal = 8.dp)) }
@@ -4895,6 +4910,17 @@ fun CrmScreen() {
                 fontSize = 11.sp, color = Color.Gray, modifier = Modifier.padding(top = 8.dp))
             Spacer(Modifier.height(40.dp))
         }
+    }
+    if (azMode && letterAt.isNotEmpty()) {
+        Column(Modifier.align(Alignment.CenterEnd).padding(end = 1.dp).width(16.dp),
+               horizontalAlignment = Alignment.CenterHorizontally) {
+            letterAt.forEach { (letter, idx) ->
+                Text(letter, fontSize = 8.sp, fontWeight = FontWeight.Bold, color = Color(0xFF2E7D32),
+                    modifier = Modifier.clickable { scope.launch { listState.animateScrollToItem(idx) } }
+                        .padding(vertical = 1.dp))
+            }
+        }
+    }
     }
 }
 
