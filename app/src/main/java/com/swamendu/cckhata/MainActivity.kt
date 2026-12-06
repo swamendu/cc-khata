@@ -4757,7 +4757,10 @@ fun CrmScreen() {
     val listState = rememberLazyListState()
 
     Box(Modifier.fillMaxSize()) {
-    LazyColumn(state = listState, modifier = Modifier.padding(14.dp)) {
+    // the strip sits at the right edge, so the rows keep clear of it
+    LazyColumn(state = listState,
+        modifier = Modifier.padding(start = 14.dp, top = 14.dp, bottom = 14.dp,
+            end = if (azMode) 26.dp else 14.dp)) {
         item { Column {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Text("CUSTOMERS", fontSize = 24.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
