@@ -215,17 +215,64 @@ fun fyLabel(): String {
 // The shop has no PC to run adb on, so the app keeps the last crash itself and
 // shows it in Settings. That is the only way a stack trace reaches me.
 fun crashLogFile(ctx: Context): File = File(ctx.filesDir, "last_crash.txt")
+// A crash report has to be worth sending: the stack trace alone rarely says what the shop was
+// doing. Device, Android version, app build and the load errors the screens recorded go with it.
+fun deviceSummary(): String {
+    val abi = if(android.os.Build.SUPPORTED_ABIS.isNotEmpty()) android.os.Build.SUPPORTED_ABIS[0] else "?"
+    return "Device: " + android.os.Build.MANUFACTURER + " " + android.os.Build.MODEL +
+           "\nAndroid: " + android.os.Build.VERSION.RELEASE + " (API " + android.os.Build.VERSION.SDK_INT + ")" +
+           "\nABI: " + abi
+}
+
+fun crashDir(ctx: Context): File {
+    val d = File(ctx.filesDir, "crashes")
+    if(!d.exists()) d.mkdirs()
+    return d
+}
+
+fun saveCrashReport(ctx: Context, thread: Thread, error: Throwable): File? = try {
+    val now = System.currentTimeMillis()
+    val stamp = SimpleDateFormat("yyyyMMdd-HHmmss", Locale.ENGLISH).format(Date(now))
+    val sb = StringBuilder()
+    sb.append("cc khata crash report\n")
+    sb.append("When: ").append(SimpleDateFormat("dd-MMM-yyyy HH:mm:ss", Locale.ENGLISH).format(Date(now))).append("\n")
+    sb.append("Version: ").append(APP_VERSION).append("\n")
+    sb.append(deviceSummary()).append("\n")
+    sb.append("Thread: ").append(thread.name).append("\n")
+    if(loaderErrors.isNotEmpty()) {
+        sb.append("\nWhat the screens last failed to read:\n")
+        loaderErrors.entries.take(12).forEach { sb.append("  ").append(it.key).append(": ").append(it.value).append("\n") }
+    }
+    sb.append("\n").append(android.util.Log.getStackTraceString(error))
+    val text = sb.toString().take(40000)
+    val f = File(crashDir(ctx), "crash-" + stamp + ".txt")
+    f.writeText(text)
+    // Settings still shows the newest one under "Last error"
+    try { crashLogFile(ctx).writeText(text.take(20000)) } catch(e: Exception) { }
+    // ten is plenty, and an unbounded folder is its own bug
+    crashDir(ctx).listFiles()?.sortedByDescending { it.name }?.drop(10)?.forEach { it.delete() }
+    f
+} catch(e: Exception) { null }
+
+fun listCrashReports(ctx: Context): List<File> =
+    crashDir(ctx).listFiles()?.filter { it.name.startsWith("crash-") }?.sortedByDescending { it.name } ?: emptyList()
+
+// The phone decides which mail app, and you decide who gets it. Nothing is sent from here.
+fun emailText(ctx: Context, subject: String, body: String) {
+    try {
+        val send = Intent(Intent.ACTION_SEND).apply {
+            type = "text/plain"
+            putExtra(Intent.EXTRA_SUBJECT, subject)
+            putExtra(Intent.EXTRA_TEXT, body)
+        }
+        ctx.startActivity(Intent.createChooser(send, "Send this report with"))
+    } catch(e: Exception) { Toast.makeText(ctx, "No app on this phone can send it", Toast.LENGTH_SHORT).show() }
+}
+
 fun installCrashLogger(ctx: Context) {
     val previous = Thread.getDefaultUncaughtExceptionHandler()
     Thread.setDefaultUncaughtExceptionHandler { thread, error ->
-        try {
-            val text = StringBuilder()
-            text.append("When: ").append(SimpleDateFormat("dd-MMM-yyyy HH:mm:ss", Locale.ENGLISH).format(Date())).append("\n")
-            text.append("Version: ").append(APP_VERSION).append("\n")
-            text.append("Thread: ").append(thread.name).append("\n\n")
-            text.append(android.util.Log.getStackTraceString(error))
-            crashLogFile(ctx).writeText(text.toString().take(20000))
-        } catch(e: Exception) { }
+        try { saveCrashReport(ctx, thread, error) } catch(e: Exception) { }
         previous?.uncaughtException(thread, error)
     }
 }
@@ -1917,6 +1964,31 @@ fun MainAppScreen() {
             if(n > 0) Toast.makeText(ctx, "Customers rebuilt from your bills: " + countRows(ctx, "customers"), Toast.LENGTH_LONG).show()
         }
     }
+    // a crash was saved; offer to send it, once per report, never nagging
+    var crashPrompt by remember { mutableStateOf<Pair<String, String>?>(null) }
+    LaunchedEffect(Unit) {
+        val newest = withContext(Dispatchers.IO) { listCrashReports(ctx).firstOrNull() }
+        if(newest != null && prefs.getString("crashSeen", "") != newest.name) {
+            val text = withContext(Dispatchers.IO) { newest.readText() }
+            crashPrompt = newest.name to text
+        }
+    }
+    if(crashPrompt != null) {
+        val (name, text) = crashPrompt!!
+        AlertDialog(
+            onDismissRequest = { prefs.edit().putString("crashSeen", name).apply(); crashPrompt = null },
+            title = { Text("cc khata closed unexpectedly") },
+            text = { Text("A report was saved on this phone (" + name + "). Send it so the problem can be fixed? " +
+                          "It holds what went wrong and what phone you are on - no bills, no customer details.") },
+            confirmButton = { TextButton(onClick = {
+                prefs.edit().putString("crashSeen", name).apply()
+                emailText(ctx, "cc khata crash report", text)
+                crashPrompt = null
+            }) { Text("SEND") } },
+            dismissButton = { TextButton(onClick = {
+                prefs.edit().putString("crashSeen", name).apply(); crashPrompt = null
+            }) { Text("NOT NOW") } })
+    }
     // once a day, quietly, so a lost phone is not a lost shop
     LaunchedEffect(Unit) {
         val msg = withContext(Dispatchers.IO) { autoBackupIfDue(ctx) }
@@ -2060,6 +2132,8 @@ fun MainAppScreen() {
         "history" -> BillsScreen()
         "customers" -> CrmScreen()
         "tradeins" -> TradeInsScreen()
+        "about" -> AboutScreen(onBack = { currentScreen = "settings" }, onOpenDev = { currentScreen = "dev" })
+        "dev" -> DevOptionsScreen(onBack = { currentScreen = "about" })
         "finance" -> FinanceScreen()
         "import" -> ImportScreen()
         "salesreport" -> SalesReportScreen()
@@ -2096,7 +2170,8 @@ fun MainAppScreen() {
                     "supplierpay" to "Supplier payments",
                     "pricelist" to "Price list",
                     "gst" to "GST returns",
-                    "settings" to "Settings"
+                    "settings" to "Settings",
+                    "about" to "About"
                 ).forEach { (id, label) ->
                     Text(label, fontSize = 16.sp, modifier = Modifier.fillMaxWidth()
                         .clickable { currentScreen = id; menuOpen = false }
@@ -8590,6 +8665,290 @@ fun monthlySales(ctx: Context, months: Int): List<Pair<String, Double>> {
                 Toast.makeText(ctx, if(n == 0) "Nothing stored to clear" else "Removed $n stored PDF(s)", Toast.LENGTH_LONG).show()
             }
         }) { Text("Free space - remove stored PDFs", fontSize = 12.sp) }
+    }
+}
+
+// ---------------------------------------------------------------- PP-10: about, developer tools
+// What is on this phone, in a form you can paste into a message.
+fun diagnosticsText(ctx: Context): String {
+    val sb = StringBuilder()
+    sb.append("cc khata diagnostics\n")
+    sb.append("Version: ").append(APP_VERSION).append("\n")
+    sb.append(deviceSummary()).append("\n")
+    try {
+        val f = ctx.getDatabasePath("penkhata.db")
+        if(f.exists()) sb.append("Database: ").append(f.length() / 1024).append(" KB\n")
+    } catch(e: Exception) { }
+    sb.append("\nRows:\n")
+    listOf("bills", "stock", "customers", "trade_ins", "vendors", "ledger", "grn", "finance",
+           "credit_notes", "schemes", "expenses").forEach { t ->
+        sb.append("  ").append(t).append(": ").append(countRows(ctx, t)).append("\n")
+    }
+    if(loaderErrors.isNotEmpty()) {
+        sb.append("\nWhat the screens last failed to read:\n")
+        loaderErrors.entries.forEach { sb.append("  ").append(it.key).append(": ").append(it.value).append("\n") }
+    }
+    sb.append("\nCrash reports kept: ").append(listCrashReports(ctx).size).append("\n")
+    return sb.toString()
+}
+
+// A copy of the database, shared through the file provider so the phone's own apps can send it.
+fun exportDatabase(ctx: Context): Boolean = try {
+    val src = ctx.getDatabasePath("penkhata.db")
+    if(!src.exists()) false else {
+        val stamp = SimpleDateFormat("yyyyMMdd-HHmmss", Locale.ENGLISH).format(Date())
+        val out = File(ctx.cacheDir, "cc-khata-db-" + stamp + ".db")
+        src.inputStream().use { i -> out.outputStream().use { o -> i.copyTo(o) } }
+        val uri = FileProvider.getUriForFile(ctx, ctx.packageName + ".provider", out)
+        val send = Intent(Intent.ACTION_SEND).apply {
+            type = "application/octet-stream"
+            putExtra(Intent.EXTRA_STREAM, uri)
+            putExtra(Intent.EXTRA_SUBJECT, "cc khata database " + stamp)
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+        ctx.startActivity(Intent.createChooser(send, "Send the database"))
+        true
+    }
+} catch(e: Exception) { noteLoadError("db export", e); false }
+
+// Demo stock and customers, for practising on a fresh install. Deliberately no bills: a
+// fabricated bill is a fabricated tax document, and this app will not write one for you.
+fun seedDemoData(ctx: Context): Int {
+    var n = 0
+    try {
+        val w = db(ctx).writableDatabase
+        val today = SimpleDateFormat("dd-MMM-yyyy", Locale.ENGLISH).format(Date())
+        val units = listOf(
+            Triple("GALAXY S25 ULTRA 12/256", "990000000000001", 52000.0),
+            Triple("VIVO Y400 5G 8/128", "990000000000002", 16000.0),
+            Triple("REDMI NOTE 15 8/256", "990000000000003", 12000.0)
+        )
+        for((model, imei, cost) in units) {
+            val cv = android.content.ContentValues()
+            cv.put("model", model); cv.put("imei", imei); cv.put("hsn", "8517")
+            cv.put("cost", cost); cv.put("mrp", cost * 1.25); cv.put("qty", 1)
+            cv.put("supplier", "DEMO"); cv.put("addedOn", today)
+            cv.put("brand", model.substringBefore(" ")); cv.put("cls", "New"); cv.put("variant", "")
+            w.insertWithOnConflict("stock", null, cv, android.database.sqlite.SQLiteDatabase.CONFLICT_REPLACE)
+            n++
+        }
+        val people = listOf(
+            Triple("DEMO RITESH KAR", "9900000001", "753004"),
+            Triple("DEMO SANDHYARANI SAMAL", "9900000002", "751024"),
+            Triple("DEMO AMIT JENA", "9900000003", "753008")
+        )
+        for((name, phone, pin) in people) {
+            upsertCustomer(ctx, BuyerInfo(name, "", "", "", pin, phone, "", ""), System.currentTimeMillis())
+            n++
+        }
+    } catch(e: Exception) { noteLoadError("demo seed", e); return -1 }
+    return n
+}
+
+// Everything the shop made, gone; the settings and the PIN stay. A filed month is refused
+// outright: the app will not quietly delete a bill that is in a return.
+fun wipeAllData(ctx: Context): Int {
+    var n = 0
+    try {
+        val w = db(ctx).writableDatabase
+        val filed = try {
+            w.rawQuery("SELECT COUNT(*) FROM bills WHERE IFNULL(reported,0) = 1", null).use { c -> if(c.moveToFirst()) c.getInt(0) else 0 }
+        } catch(e: Exception) { 0 }
+        if(filed > 0) return -2
+        listOf("scheme_claims", "schemes", "credit_notes", "trade_ins", "finance", "ledger", "grn",
+               "expenses", "sales_day", "bills", "stock", "customers", "vendors").forEach { t ->
+            try { n += w.delete(t, null, null) } catch(e: Exception) { noteLoadError("wipe " + t, e) }
+        }
+    } catch(e: Exception) { noteLoadError("wipe", e); return -1 }
+    return n
+}
+
+@Composable
+fun AboutScreen(onBack: () -> Unit, onOpenDev: () -> Unit) {
+    val ctx = LocalContext.current
+    val prefs = remember { ctx.getSharedPreferences("penkhata_data", Context.MODE_PRIVATE) }
+    var taps by remember { mutableStateOf(0) }
+    var unlocked by remember { mutableStateOf(prefBool(prefs, "devUnlocked", false)) }
+    val reports by produceState(initialValue = 0, ctx) {
+        value = withContext(Dispatchers.IO) { listCrashReports(ctx).size }
+    }
+
+    Column(Modifier.padding(16.dp).verticalScroll(rememberScrollState())) {
+        Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
+            Text("ABOUT", fontSize = 22.sp, fontWeight = FontWeight.Bold)
+            TextButton(onClick = onBack) { Text("BACK") }
+        }
+        Card(Modifier.fillMaxWidth().padding(top = 8.dp)) { Column(Modifier.padding(16.dp)) {
+            Text("cc khata", fontSize = 20.sp, fontWeight = FontWeight.Bold)
+            Text("A phone shop's books: billing, stock by IMEI, customers, trade-ins, GST and margin.",
+                fontSize = 12.sp, color = Color.Gray)
+            Spacer(Modifier.height(10.dp))
+            Row(Modifier.fillMaxWidth().clickable {
+                taps++
+                if(taps >= 7 && !unlocked) {
+                    unlocked = true
+                    prefs.edit().putBoolean("devUnlocked", true).apply()
+                    Toast.makeText(ctx, "Developer options unlocked", Toast.LENGTH_SHORT).show()
+                }
+            }, Arrangement.SpaceBetween) {
+                Text("Version", fontSize = 12.sp, color = Color.Gray)
+                Text(APP_VERSION + "  \u00b7  build " + BuildConfig.VERSION_CODE, fontSize = 12.sp,
+                    fontWeight = FontWeight.Bold)
+            }
+            if(taps in 4..6 && !unlocked) Text((7 - taps).toString() + " more taps for developer options.",
+                fontSize = 9.sp, color = Color.Gray, modifier = Modifier.padding(top = 2.dp))
+        }}
+        Card(Modifier.fillMaxWidth().padding(top = 8.dp)) { Column(Modifier.padding(16.dp)) {
+            Text("Your books stay on this phone", fontWeight = FontWeight.Bold, fontSize = 13.sp)
+            Text("Nothing is uploaded. There is no account and no server. The only copy of your books is the one on this device, which is why the backup in Settings matters more than anything else here.",
+                fontSize = 11.sp, color = Color.Gray)
+        }}
+        Card(Modifier.fillMaxWidth().padding(top = 8.dp)) { Column(Modifier.padding(16.dp)) {
+            Text("Something went wrong?", fontWeight = FontWeight.Bold, fontSize = 13.sp)
+            Text(if(reports > 0) reports.toString() + " crash report(s) are kept on the phone. You can send the latest one and nothing else."
+                 else "No crashes have been recorded on this phone.",
+                fontSize = 11.sp, color = Color.Gray)
+            Row(Modifier.padding(top = 4.dp)) {
+                TextButton(onClick = {
+                    Thread {
+                        val list = listCrashReports(ctx)
+                        val text = if(list.isEmpty()) diagnosticsText(ctx)
+                                   else list.first().readText()
+                        android.os.Handler(android.os.Looper.getMainLooper()).post {
+                            emailText(ctx, if(list.isEmpty()) "cc khata diagnostics" else "cc khata crash report", text)
+                        }
+                    }.start()
+                }, contentPadding = PaddingValues(horizontal = 4.dp, vertical = 0.dp)) {
+                    Text(if(reports > 0) "SEND THE LAST CRASH" else "SEND DIAGNOSTICS", fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                }
+            }
+        }}
+        Card(Modifier.fillMaxWidth().padding(top = 8.dp)) { Column(Modifier.padding(16.dp)) {
+            Text("Built with", fontWeight = FontWeight.Bold, fontSize = 13.sp)
+            Text("Jetpack Compose \u00b7 AndroidX CameraX \u00b7 ML Kit barcode scanning \u00b7 ZXing \u00b7 PDFBox-Android \u00b7 SQLite. " +
+                 "These are open-source libraries used under their own licences; the app itself is not.",
+                fontSize = 10.sp, color = Color.Gray)
+        }}
+        if(unlocked) Button(onClick = onOpenDev, modifier = Modifier.fillMaxWidth().padding(top = 10.dp)) {
+            Text("DEVELOPER OPTIONS", fontSize = 12.sp)
+        }
+        Spacer(Modifier.height(40.dp))
+    }
+}
+
+@Composable
+fun DevOptionsScreen(onBack: () -> Unit) {
+    val ctx = LocalContext.current
+    val prefs = remember { ctx.getSharedPreferences("penkhata_data", Context.MODE_PRIVATE) }
+    val scope = rememberCoroutineScope()
+    var reload by remember { mutableStateOf(0) }
+    var confirmWipe by remember { mutableStateOf(false) }
+    var confirmSeed by remember { mutableStateOf(false) }
+    var msg by remember { mutableStateOf("") }
+
+    val diag by produceState(initialValue = "", reload, ctx) {
+        value = withContext(Dispatchers.IO) { diagnosticsText(ctx) }
+    }
+    val crashes by produceState(initialValue = emptyList<String>(), reload, ctx) {
+        value = withContext(Dispatchers.IO) { listCrashReports(ctx).map { it.name } }
+    }
+
+    if(confirmWipe) AlertDialog(
+        onDismissRequest = { confirmWipe = false },
+        title = { Text("Delete everything?") },
+        text = { Text("Bills, stock, customers, trade-ins, ledger, schemes and finance will be deleted. " +
+                      "Settings, the PIN and your bill series stay. This cannot be undone, and it is not a backup.") },
+        confirmButton = { TextButton(onClick = {
+            confirmWipe = false
+            scope.launch {
+                val n = withContext(Dispatchers.IO) { wipeAllData(ctx) }
+                msg = when { n == -2 -> "Refused: this shop has bills in a filed month. The app will not delete a filed bill."
+                            n < 0 -> "The wipe failed. Read the error above."
+                            else -> "Deleted " + n + " row(s)." }
+                reload++
+            }
+        }) { Text("DELETE", color = Color.Red) } },
+        dismissButton = { TextButton(onClick = { confirmWipe = false }) { Text("CANCEL") } })
+
+    if(confirmSeed) AlertDialog(
+        onDismissRequest = { confirmSeed = false },
+        title = { Text("Add demo data?") },
+        text = { Text("Three handsets with demo IMEIs and three demo customers are added to this shop. " +
+                      "They are marked DEMO. No bills are created: a fabricated bill is a fabricated tax document.") },
+        confirmButton = { TextButton(onClick = {
+            confirmSeed = false
+            scope.launch {
+                val n = withContext(Dispatchers.IO) { seedDemoData(ctx) }
+                msg = if(n > 0) "Added " + n + " demo record(s)." else "Could not add demo data."
+                reload++
+            }
+        }) { Text("ADD") } },
+        dismissButton = { TextButton(onClick = { confirmSeed = false }) { Text("CANCEL") } })
+
+    Column(Modifier.padding(16.dp).verticalScroll(rememberScrollState())) {
+        Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
+            Text("DEVELOPER OPTIONS", fontSize = 20.sp, fontWeight = FontWeight.Bold)
+            TextButton(onClick = onBack) { Text("BACK") }
+        }
+        Text("For diagnosing a problem. Nothing here changes a bill.", fontSize = 11.sp, color = Color.Gray)
+        if(msg.isNotBlank()) Text(msg, fontSize = 11.sp, color = Color(0xFF2E7D32), modifier = Modifier.padding(top = 4.dp))
+
+        Card(Modifier.fillMaxWidth().padding(top = 8.dp)) { Column(Modifier.padding(12.dp)) {
+            Text("This phone", fontWeight = FontWeight.Bold, fontSize = 12.sp)
+            Text(diag, fontSize = 9.sp, color = Color.DarkGray)
+        }}
+
+        Card(Modifier.fillMaxWidth().padding(top = 8.dp)) { Column(Modifier.padding(12.dp)) {
+            Text("Crash reports", fontWeight = FontWeight.Bold, fontSize = 12.sp)
+            Text(if(crashes.isEmpty()) "None recorded." else crashes.size.toString() + " kept: " + crashes.take(3).joinToString(", "),
+                fontSize = 10.sp, color = Color.Gray)
+            Row(Modifier.padding(top = 4.dp)) {
+                TextButton(onClick = {
+                    Thread {
+                        val list = listCrashReports(ctx)
+                        val text = if(list.isEmpty()) diagnosticsText(ctx) else list.first().readText()
+                        android.os.Handler(android.os.Looper.getMainLooper()).post {
+                            emailText(ctx, if(list.isEmpty()) "cc khata diagnostics" else "cc khata crash report", text)
+                        }
+                    }.start()
+                }, contentPadding = PaddingValues(horizontal = 4.dp, vertical = 0.dp)) {
+                    Text("SEND", fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                }
+                TextButton(onClick = {
+                    scope.launch {
+                        withContext(Dispatchers.IO) { listCrashReports(ctx).forEach { it.delete() }; clearCrashLog(ctx) }
+                        msg = "Crash reports cleared."; reload++
+                    }
+                }, contentPadding = PaddingValues(horizontal = 4.dp, vertical = 0.dp)) { Text("CLEAR", fontSize = 11.sp) }
+            }
+        }}
+
+        Button(onClick = {
+            val cm = ctx.getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+            cm.setPrimaryClip(android.content.ClipData.newPlainText("cc khata diagnostics", diag))
+            msg = "Diagnostics copied to the clipboard."
+        }, modifier = Modifier.fillMaxWidth().padding(top = 8.dp)) { Text("COPY DIAGNOSTICS", fontSize = 12.sp) }
+
+        OutlinedButton(onClick = {
+            scope.launch {
+                val ok = withContext(Dispatchers.IO) { exportDatabase(ctx) }
+                if(!ok) msg = "Could not export the database."
+            }
+        }, modifier = Modifier.fillMaxWidth().padding(top = 6.dp)) { Text("EXPORT THE DATABASE", fontSize = 12.sp) }
+
+        OutlinedButton(onClick = { confirmSeed = true }, modifier = Modifier.fillMaxWidth().padding(top = 6.dp)) {
+            Text("ADD DEMO DATA", fontSize = 12.sp)
+        }
+
+        OutlinedButton(onClick = {
+            // on purpose: this is how you check that a crash actually produces a report
+            throw RuntimeException("Test crash from Developer options at " + APP_VERSION)
+        }, modifier = Modifier.fillMaxWidth().padding(top = 6.dp)) { Text("FORCE A CRASH", fontSize = 12.sp) }
+
+        OutlinedButton(onClick = { confirmWipe = true }, modifier = Modifier.fillMaxWidth().padding(top = 6.dp)) {
+            Text("WIPE ALL DATA", fontSize = 12.sp, color = Color.Red)
+        }
+        Spacer(Modifier.height(40.dp))
     }
 }
 

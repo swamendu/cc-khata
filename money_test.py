@@ -1517,6 +1517,57 @@ def test_a_cash_shop_is_told_about_a_bill_left_open():
     ok("a financed bill is netted off the balance", "grand - paid - financed.coerceAtLeast(0.0)" in src)
 
 
+def test_about_dev_tools_and_crash_reports():
+    """The About screen, the developer tools behind it, and a crash report worth sending."""
+    import os
+    root = os.path.dirname(os.path.abspath(__file__))
+    src = open(os.path.join(root, "app", "src", "main", "java", "com", "swamendu",
+                            "cckhata", "MainActivity.kt"), encoding="utf-8").read()
+
+    # a crash report carries enough to be useful
+    for bit, why in [("deviceSummary()", "the phone and Android version"),
+                     ("APP_VERSION", "the app version"),
+                     ("loaderErrors", "what the screens failed to read"),
+                     ("getStackTraceString(error)", "the stack trace")]:
+        ok("a crash report includes " + why, bit in src)
+    ok("the report is kept as a file per crash", 'File(crashDir(ctx), "crash-" + stamp + ".txt")' in src)
+    ok("and only the last ten are kept", "?.drop(10)?.forEach { it.delete() }" in src)
+    ok("Settings still finds the newest one", "crashLogFile(ctx).writeText(text.take(20000))" in src)
+
+    # email goes through the phone's own app: nothing is sent from the app itself
+    ok("sending opens a chooser", "Intent.createChooser(send," in src)
+    ok("with no address baked in", "EXTRA_EMAIL" not in src and "@gmail.com" not in src)
+
+    # the prompt appears once per report
+    ok("a crash is offered on the next launch", 'prefs.getString("crashSeen", "") != newest.name' in src)
+
+    # about and the unlock
+    ok("the About screen exists", "fun AboutScreen(" in src)
+    ok("it shows the version and the build", "build \" + BuildConfig.VERSION_CODE" in src)
+    ok("developer options unlock on seven taps", "if(taps >= 7 && !unlocked)" in src)
+    ok("and the unlock is remembered", 'putBoolean("devUnlocked", true)' in src)
+
+    # the developer screen
+    for tool, why in [("COPY DIAGNOSTICS", "copy the diagnostics"),
+                      ("EXPORT THE DATABASE", "export the database"),
+                      ("ADD DEMO DATA", "seed demo data"),
+                      ("FORCE A CRASH", "test the crash handler"),
+                      ("WIPE ALL DATA", "wipe the data")]:
+        ok("developer options can " + why, tool in src)
+
+    # the two dangerous ones are guarded
+    ok("the wipe refuses a filed month", "n == -2" in src and "IFNULL(reported,0) = 1" in src)
+    ok("the wipe says it cannot be undone", "This cannot be undone" in src)
+    ok("demo data is marked as demo", '"DEMO"' in src and '"990000000000001"' in src)
+    ok("demo data creates no bills", "a fabricated bill is a fabricated tax document" in src)
+
+    # the keep-ten rule, mirrored
+    names = ["crash-%02d.txt" % i for i in range(13)]
+    kept = sorted(names, reverse=True)[:10]
+    ok("thirteen reports leave ten", len(kept) == 10)
+    ok("and the newest survive", kept[0] == "crash-12.txt" and "crash-02.txt" not in kept)
+
+
 def test_reset_rebuilds_the_bill_form():
     """A hand-written reset list drifts: nameLocked was never on it, so RESET left the buyer
     locked to a customer whose details it had just erased. This guards the shape of the fix,
@@ -2214,6 +2265,7 @@ def main():
                test_the_profit_recompute_leaves_the_past_alone,
                test_the_six_defects_the_audit_found,
                test_a_cash_shop_is_told_about_a_bill_left_open,
+               test_about_dev_tools_and_crash_reports,
                test_table_13_adds_up,
                test_cash_limit_section_186,
                test_the_two_mandatory_gates,
