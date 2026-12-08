@@ -163,9 +163,11 @@ class AllScreensTest {
     @Test fun s01_billing() = shot("s01-billing") { InvoiceScreen(false) }
     @Test fun s02_bills() = shot("s02-bills") { BillsScreen() }
     @Test fun s03_customers() = shot("s03-customers") { CrmScreen() }
-    @Test fun s04_customer_page() = shot("s04-customer-page") {
-        CustomerPage("9776124931", androidx.test.core.app.ApplicationProvider.getApplicationContext<Context>()
-            .getSharedPreferences("penkhata_data", Context.MODE_PRIVATE), {}, {})
+    @Test fun s04_customer_page() {
+        val ctx = RuntimeEnvironment.getApplication()
+        shot("s04-customer-page") {
+            CustomerPage("9776124931", ctx.getSharedPreferences("penkhata_data", Context.MODE_PRIVATE), {}, {})
+        }
     }
     @Test fun s05_tradeins() = shot("s05-tradeins") { TradeInsScreen() }
     @Test fun s06_ledger() = shot("s06-ledger") { LedgerScreen() }
