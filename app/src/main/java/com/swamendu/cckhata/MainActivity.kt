@@ -6049,8 +6049,9 @@ fun BillForm(isQuote: Boolean, onNewBill: () -> Unit) {
                     busy = false
                     if(file == null) { Toast.makeText(ctx, "Could not write the PDF", Toast.LENGTH_LONG).show() }
                     else {
+                        // declared out here: the warning is shown after the bill is saved
+                        var financeFailed = false
                         if(!isQuote) {
-                            var financeFailed = false
                             if(finOn && finLender.isNotBlank()) {
                                 financeFailed = !saveFinance(ctx, FinanceRec(billMs, snapInv, snapDate, buyer.name, buyer.phone,
                                     finLender.trim(), finTenure.toIntOrNull() ?: 0, finLoanId.trim(),
