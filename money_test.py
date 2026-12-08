@@ -1568,6 +1568,44 @@ def test_about_dev_tools_and_crash_reports():
     ok("and the newest survive", kept[0] == "crash-12.txt" and "crash-02.txt" not in kept)
 
 
+def test_a_failed_write_is_never_a_silent_success():
+    """The audit found writers that swallowed failure and returned nothing.
+
+    A bill on EMI counts the financed amount as paid, so it reads as settled the moment it
+    saves. If the finance row is lost, the lender's money exists nowhere and nobody would
+    ever think to look. Same shape for stock posting: the receipt is complete, the distributor
+    is owed, and the units cannot be sold.
+    """
+    import os, re
+    root = os.path.dirname(os.path.abspath(__file__))
+    src = open(os.path.join(root, "app", "src", "main", "java", "com", "swamendu",
+                            "cckhata", "MainActivity.kt"), encoding="utf-8").read()
+
+    ok("saving a finance row reports success or failure",
+       "fun saveFinance(ctx: Context, f: FinanceRec): Boolean" in src)
+    ok("and the bill says so when the loan is lost", "the finance record did not" in src)
+    ok("posting units reports how many landed",
+       "fun postUnitsToStock(ctx: Context, grnId: Long): Int" in src)
+    ok("a failed post is not 'nothing saved'", "the units did not reach stock" in src)
+    ok("deleting a ledger entry reports failure",
+       "fun deleteLedgerEntry(ctx: Context, id: Long): Boolean" in src)
+    ok("so does saving coverage",
+       "fun saveCoverage(ctx: Context, distributor: String, brand: String, categories: List<String>): Boolean" in src)
+
+    def body_of(name):
+        i = src.index("fun " + name + "(")
+        j = src.find("\nfun ", i + 5)
+        return src[i:j if j > 0 else len(src)]
+
+    # none of these writers may still swallow silently
+    for fname in ["saveFinance", "postUnitsToStock", "deleteLedgerEntry", "saveCoverage", "deleteCoverage"]:
+        ok(fname + " no longer swallows silently", "catch(e: Exception) { }" not in body_of(fname))
+
+    # the loaders now record why a screen is empty
+    for fname in ["loadInvoices", "loadStock", "loadLedger", "loadSchemes", "loadFinance"]:
+        ok(fname + " records its failure", "noteLoadError(" in body_of(fname))
+
+
 def test_reset_rebuilds_the_bill_form():
     """A hand-written reset list drifts: nameLocked was never on it, so RESET left the buyer
     locked to a customer whose details it had just erased. This guards the shape of the fix,
@@ -2266,6 +2304,7 @@ def main():
                test_the_six_defects_the_audit_found,
                test_a_cash_shop_is_told_about_a_bill_left_open,
                test_about_dev_tools_and_crash_reports,
+               test_a_failed_write_is_never_a_silent_success,
                test_table_13_adds_up,
                test_cash_limit_section_186,
                test_the_two_mandatory_gates,

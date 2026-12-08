@@ -1045,7 +1045,7 @@ fun loadGrns(ctx: Context): List<Grn> {
                 c.getString(4) ?: "", c.getString(5) ?: "", c.getDouble(6), c.getDouble(7), c.getDouble(8), c.getDouble(9),
                 c.getInt(10), c.getString(11) ?: "PENDING"))
         }
-    } catch(e: Exception) { }
+    } catch(e: Exception) { noteLoadError("loadGrns", e) }
     return out
 }
 fun grnExists(ctx: Context, distributor: String, brand: String, no: String): Boolean = try {
@@ -1059,7 +1059,7 @@ fun unitsForGrn(ctx: Context, grnId: Long): List<StockUnit> {
             while(c.moveToNext()) out.add(StockUnit(c.getLong(0), c.getLong(1), c.getString(2) ?: "", c.getString(3) ?: "",
                 c.getString(4) ?: "", c.getDouble(5), c.getString(6) ?: "", c.getString(7) ?: "PENDING"))
         }
-    } catch(e: Exception) { }
+    } catch(e: Exception) { noteLoadError("unitsForGrn", e) }
     return out
 }
 fun pendingUnitCount(ctx: Context, grnId: Long): Int = try {
@@ -1072,7 +1072,7 @@ fun grnLines(ctx: Context, grnId: Long): List<Pair<Long, GrnLine>> {
             while(c.moveToNext()) out.add(c.getLong(0) to GrnLine(c.getString(1) ?: "", c.getString(2) ?: "", c.getString(3) ?: "",
                 c.getString(4) ?: "", c.getString(5) ?: "", c.getDouble(6), c.getInt(7), c.getDouble(8), c.getString(9) ?: "SERIAL"))
         }
-    } catch(e: Exception) { }
+    } catch(e: Exception) { noteLoadError("grnLines", e) }
     return out
 }
 
@@ -1335,17 +1335,23 @@ fun saveSerials(ctx: Context, grnId: Long, lineId: Long, serials: List<Pair<Stri
         }
         val stillPending = pendingUnitCount(ctx, grnId)
         w.execSQL("UPDATE grn SET status=? WHERE id=?", arrayOf(if(stillPending == 0) "POSTED" else "PENDING", grnId))
-        postUnitsToStock(ctx, grnId)
+        // -1 means the serials are saved but the units did not reach stock
+        if(postUnitsToStock(ctx, grnId) < 0) return -2
         done
     } catch(e: Exception) { 0 }
 }
 // Every POSTED unit becomes a stock row of quantity one, so billing finds it by serial.
-fun postUnitsToStock(ctx: Context, grnId: Long) {
+// Every POSTED unit becomes a stock row of quantity one, so billing finds it by serial. If this
+// fails the goods receipt looks complete, the distributor is owed, and the units cannot be sold -
+// which is correct and completely baffling, because the boxes are on the shelf. It counts what
+// actually landed.
+fun postUnitsToStock(ctx: Context, grnId: Long): Int {
     try {
-        val g = loadGrns(ctx).firstOrNull { it.id == grnId } ?: return
+        val g = loadGrns(ctx).firstOrNull { it.id == grnId } ?: return -1
         val lines = grnLines(ctx, grnId).associate { it.second.sku to it.second }
         val stock = loadStock(ctx).toMutableList()
         var changed = false
+        var posted = 0
         db(ctx).readableDatabase.rawQuery(
             "SELECT id,sku,serial1,serial2,cost,dateIn FROM units WHERE grnId=? AND status='POSTED'",
             arrayOf(grnId.toString())).use { c ->
@@ -1360,11 +1366,12 @@ fun postUnitsToStock(ctx: Context, grnId: Long) {
                 stock.add(StockEntry(System.currentTimeMillis() + stock.size, line?.model ?: sku,
                     if(s2.isBlank()) s1 else s1 + "\n" + s2, line?.hsn ?: "", cost, mrpOf, 1,
                     g.distributor, dateIn, g.brand, line?.category ?: "", line?.variant ?: ""))
-                changed = true
+                changed = true; posted++
             }
         }
         if(changed) saveStock(ctx, stock)
-    } catch(e: Exception) { }
+        return posted
+    } catch(e: Exception) { noteLoadError("stock post", e); return -1 }
 }
 // Opening GRN: whatever stock existed before challans gets a home of its own.
 fun openingGrn(ctx: Context) {
@@ -1380,7 +1387,7 @@ fun openingGrn(ctx: Context) {
         }
         val id = saveGrn(ctx, g, lines)
         if(id > 0) db(ctx).writableDatabase.execSQL("UPDATE grn SET status='POSTED' WHERE id=?", arrayOf(id))
-    } catch(e: Exception) { }
+    } catch(e: Exception) { noteLoadError("openingGrn", e) }
 }
 fun pendingIdentCount(ctx: Context): Int = try {
     db(ctx).readableDatabase.rawQuery("SELECT COUNT(*) FROM units WHERE status='PENDING'", null).use { if(it.moveToFirst()) it.getInt(0) else 0 }
@@ -1398,17 +1405,18 @@ fun loadCoverage(ctx: Context, distributor: String): List<Pair<String, String>> 
     } catch(e: Exception) { }
     return out
 }
-fun saveCoverage(ctx: Context, distributor: String, brand: String, categories: List<String>) {
+fun saveCoverage(ctx: Context, distributor: String, brand: String, categories: List<String>): Boolean {
     try {
         val cv = android.content.ContentValues()
         cv.put("distributor", distributor); cv.put("brand", brand)
         cv.put("categories", categories.joinToString(","))
-        db(ctx).writableDatabase.insertWithOnConflict("dist_brands", null, cv, android.database.sqlite.SQLiteDatabase.CONFLICT_REPLACE)
-    } catch(e: Exception) { }
+        return db(ctx).writableDatabase.insertWithOnConflict("dist_brands", null, cv,
+            android.database.sqlite.SQLiteDatabase.CONFLICT_REPLACE) > 0
+    } catch(e: Exception) { noteLoadError("coverage save", e); return false }
 }
-fun deleteCoverage(ctx: Context, distributor: String, brand: String) {
-    try { db(ctx).writableDatabase.delete("dist_brands", "distributor=? AND brand=?", arrayOf(distributor, brand)) } catch(e: Exception) { }
-}
+fun deleteCoverage(ctx: Context, distributor: String, brand: String): Boolean = try {
+    db(ctx).writableDatabase.delete("dist_brands", "distributor=? AND brand=?", arrayOf(distributor, brand)) > 0
+} catch(e: Exception) { noteLoadError("coverage delete", e); false }
 // Brands this distributor may supply. Empty means nothing has been set up yet.
 fun brandsForDistributor(ctx: Context, distributor: String): List<String> = loadCoverage(ctx, distributor).map { it.first }
 fun categoriesForDistributor(ctx: Context, distributor: String, brand: String): List<String> {
@@ -4055,7 +4063,7 @@ fun loadGrnsFor(ctx: Context, distributor: String): List<Pair<Long, String>> {
             "WHERE distributor = ? AND IFNULL(total,0) > 0 ORDER BY createdAt DESC", arrayOf(distributor)).use { c ->
             while(c.moveToNext()) out.add(c.getLong(0) to (c.getString(1) + "  \u00b7  " + c.getString(2) + "  \u00b7  \u20b9" + inr(c.getDouble(3))))
         }
-    } catch(e: Exception) { }
+    } catch(e: Exception) { noteLoadError("loadGrnsFor", e) }
     return out
 }
 
@@ -6042,8 +6050,9 @@ fun BillForm(isQuote: Boolean, onNewBill: () -> Unit) {
                     if(file == null) { Toast.makeText(ctx, "Could not write the PDF", Toast.LENGTH_LONG).show() }
                     else {
                         if(!isQuote) {
+                            var financeFailed = false
                             if(finOn && finLender.isNotBlank()) {
-                                saveFinance(ctx, FinanceRec(billMs, snapInv, snapDate, buyer.name, buyer.phone,
+                                financeFailed = !saveFinance(ctx, FinanceRec(billMs, snapInv, snapDate, buyer.name, buyer.phone,
                                     finLender.trim(), finTenure.toIntOrNull() ?: 0, finLoanId.trim(),
                                     snapCash, snapCard, snapUpi, financedAmt,
                                     0.0, "Cash", disbAmt, "PENDING", "",
@@ -6054,6 +6063,10 @@ fun BillForm(isQuote: Boolean, onNewBill: () -> Unit) {
                         }
                         // the invoice is saved; sharing is done later from Files -> Bills
                         Toast.makeText(ctx, "Invoice saved - find it under Files \u2192 Bills", Toast.LENGTH_LONG).show()
+                        // the bill is safe, but the loan behind it is not there: say so plainly
+                        if(financeFailed) Toast.makeText(ctx,
+                            "The invoice saved, but the finance record did not. Open Finance and add it, " +
+                            "or the lender's money will not be tracked.", Toast.LENGTH_LONG).show()
                         // the bill is written and the number has moved: start the next one from nothing
                         onNewBill()
                     }
@@ -6362,7 +6375,9 @@ fun <T> loadState(initial: T, key1: Any?, key2: Any? = null, loader: suspend () 
                 }
                 IconButton(onClick = {
                     scope.launch {
-                        withContext(Dispatchers.IO) { deleteLedgerEntry(ctx, it.id) }
+                        val gone = withContext(Dispatchers.IO) { deleteLedgerEntry(ctx, it.id) }
+                        if(!gone) Toast.makeText(ctx, "That entry could not be deleted - it is still in the books.",
+                            Toast.LENGTH_LONG).show()
                         reload++
                     }
                 }) { Icon(Icons.Default.Delete, "Del", tint = Color.Gray) }
@@ -6907,7 +6922,10 @@ fun StockMasterScreen(onDone: () -> Unit) {
                     Button(onClick = {
                         if(coverBrand.isNotBlank() && coverCats.isNotEmpty()) {
                             scope.launch {
-                                withContext(Dispatchers.IO) { saveCoverage(ctx, coverFor, coverBrand.trim().uppercase(), coverCats.toList()) }
+                                val saved = withContext(Dispatchers.IO) {
+                                    saveCoverage(ctx, coverFor, coverBrand.trim().uppercase(), coverCats.toList())
+                                }
+                                if(!saved) Toast.makeText(ctx, "That coverage could not be saved.", Toast.LENGTH_LONG).show()
                                 coverFor = ""; coverBrand = ""; coverCats = emptySet(); reload++
                             }
                         } else Toast.makeText(ctx, "Choose a brand and at least one category", Toast.LENGTH_SHORT).show()
@@ -7792,6 +7810,11 @@ fun SerialScreen(grnId: Long, lineId: Long, onDone: () -> Unit) {
             scope.launch {
                 val n = withContext(Dispatchers.IO) {
                     saveSerials(ctx, grnId, currentLineId, ready.map { i -> rows[i].first.trim() to rows[i].second.trim() })
+                }
+                if(n == -2) {
+                    Toast.makeText(ctx, "The serials are saved, but the units did not reach stock. " +
+                        "Open Stock and check before you sell them.", Toast.LENGTH_LONG).show()
+                    return@launch
                 }
                 if(n <= 0) { Toast.makeText(ctx, "Nothing saved", Toast.LENGTH_LONG).show(); return@launch }
                 // next line of the same challan, without a trip back to the list
@@ -9558,13 +9581,13 @@ fun loadInvoices(ctx: Context, includeQuotes: Boolean = false): List<InvoiceRec>
                         val prev = rates[r] ?: (0.0 to 0.0)
                         rates[r] = (prev.first + o.optDouble("taxable", 0.0)) to (prev.second + o.optDouble("tax", 0.0))
                     }
-                } catch(e: Exception) { }
+                } catch(e: Exception) { noteLoadError("loadInvoices", e) }
                 out.add(InvoiceRec(c.getString(0) ?: "", c.getString(1) ?: "", c.getLong(2), c.getString(3) ?: "", c.getString(4) ?: "",
                     c.getDouble(5), c.getDouble(6), c.getDouble(7), c.getDouble(8), c.getDouble(9), c.getDouble(10),
                     c.getDouble(11), c.getDouble(12), c.getInt(13) != 0, c.getDouble(14), c.getDouble(15), rates))
             }
         }
-    } catch(e: Exception) { }
+    } catch(e: Exception) { noteLoadError("loadInvoices", e) }
     return out
 }
 // Every buyer seen on a saved bill, newest first, for one-tap fill on the entry screen.
@@ -9595,7 +9618,7 @@ fun convertQuoteToInvoice(ctx: Context, quoteMs: Long): File? {
                 l.optDouble("qty", 1.0), l.optDouble("rate", 0.0), l.optString("unit"),
                 l.optDouble("taxRate", 18.0), l.optDouble("discount", 0.0)))
         }
-    } catch(e: Exception) { }
+    } catch(e: Exception) { noteLoadError("convertQuoteToInvoice", e) }
     if(lines.isEmpty()) return null
     val sel = o.optJSONObject("seller") ?: JSONObject()
     val seller = SellerInfo(sel.optString("name"), sel.optString("addr"), sel.optString("phone"), sel.optString("email"),
@@ -10053,7 +10076,7 @@ fun loadGrnPayments(ctx: Context, distributor: String = ""): List<GrnPayment> {
             while(c.moveToNext()) out.add(GrnPayment(c.getLong(0), c.getLong(1), c.getString(2) ?: "", c.getLong(3),
                 c.getDouble(4), c.getString(5) ?: "NEFT", c.getString(6) ?: "", c.getString(7) ?: "", c.getString(8) ?: "CHALLAN"))
         }
-    } catch(e: Exception) { }
+    } catch(e: Exception) { noteLoadError("loadGrnPayments", e) }
     return out
 }
 
@@ -10114,7 +10137,7 @@ fun loadSupplierDues(ctx: Context): List<SupplierDue> {
             val paid = (paidBy[d] ?: 0.0) + (unapplied[d] ?: 0.0)
             out.add(SupplierDue(d, total, paid, unapplied[d] ?: 0.0, lim.first, lim.second, oldest[d] ?: 0L, count[d] ?: 0))
         }
-    } catch(e: Exception) { }
+    } catch(e: Exception) { noteLoadError("loadSupplierDues", e) }
     return out.sortedByDescending { it.outstanding }
 }
 
@@ -10403,7 +10426,7 @@ fun nextCreditNoteNo(ctx: Context, prefs: android.content.SharedPreferences): St
     try {
         db(ctx).readableDatabase.rawQuery("SELECT COUNT(*) FROM credit_notes WHERE cnNo LIKE ?",
             arrayOf(code2 + "/" + fy4 + "/" + ddmm + "-%")).use { cur -> if(cur.moveToNext()) n = cur.getInt(0) + 1 }
-    } catch(e: Exception) { }
+    } catch(e: Exception) { noteLoadError("nextCreditNoteNo", e) }
     return code2 + "/" + fy4 + "/" + ddmm + "-C" + String.format("%02d", n.coerceAtMost(99))
 }
 
@@ -10628,7 +10651,7 @@ fun loadSchemes(ctx: Context): List<Scheme> {
                     c.getString(20) ?: "COMMERCIAL", models[id] ?: emptyList()))
             }
         }
-    } catch(e: Exception) { }
+    } catch(e: Exception) { noteLoadError("loadSchemes", e) }
     return out
 }
 
@@ -11690,7 +11713,10 @@ data class FinanceRec(val ms: Long, val inv: String, val date: String, val buyer
                       val disbursed: Double, val status: String, val note: String, val createdMs: Long,
                       val settlementUtr: String = "", val receivedAmt: Double = 0.0, val settledDate: String = "")
 
-fun saveFinance(ctx: Context, f: FinanceRec) {
+// A bill on EMI counts the financed amount as paid, so it reads as settled the moment it saves.
+// If this row is lost the lender's money exists nowhere - no settlement to chase, no subsidy in
+// the margin - and nobody would ever think to look. It reports failure so the bill can say so.
+fun saveFinance(ctx: Context, f: FinanceRec): Boolean {
     try {
         val cv = android.content.ContentValues()
         cv.put("ms", f.ms); cv.put("inv", f.inv); cv.put("date", f.date)
@@ -11700,8 +11726,9 @@ fun saveFinance(ctx: Context, f: FinanceRec) {
         cv.put("financed", f.financed); cv.put("dbd", f.dbd); cv.put("dbdMode", f.dbdMode)
         cv.put("disbursed", f.disbursed); cv.put("status", f.status); cv.put("note", f.note)
         cv.put("createdMs", f.createdMs)
-        db(ctx).writableDatabase.insertWithOnConflict("finance", null, cv, android.database.sqlite.SQLiteDatabase.CONFLICT_REPLACE)
-    } catch(e: Exception) { }
+        return db(ctx).writableDatabase.insertWithOnConflict("finance", null, cv,
+            android.database.sqlite.SQLiteDatabase.CONFLICT_REPLACE) > 0
+    } catch(e: Exception) { noteLoadError("finance save", e); return false }
 }
 
 fun loadFinance(ctx: Context, statusFilter: String = ""): List<FinanceRec> {
@@ -11760,7 +11787,7 @@ fun billsLite(ctx: Context, fromMs: Long, toMs: Long, includeCancelled: Boolean 
                 c.getString(3) ?: "", c.getDouble(4), c.getDouble(5), c.getInt(6) != 0, c.getInt(7) != 0,
                 c.getString(8) ?: ""))
         }
-    } catch(e: Exception) { }
+    } catch(e: Exception) { noteLoadError("billsLite", e) }
     return out
 }
 
@@ -11824,7 +11851,7 @@ fun billDetail(ctx: Context, ms: Long): BillDetail? {
                         val desc = o.optString("desc") + (if(o.optString("serial").isNotBlank()) "  \u00b7  " + o.optString("serial") else "")
                         items.add(desc to (o.optDouble("rate", 0.0) * o.optDouble("qty", 1.0)))
                     }
-                } catch(e: Exception) { }
+                } catch(e: Exception) { noteLoadError("billDetail", e) }
                 out = BillDetail(ms, c.getString(0) ?: "", c.getString(1) ?: "", c.getString(2) ?: "", c.getString(3) ?: "",
                     c.getDouble(4), c.getDouble(5), c.getDouble(6), c.getDouble(7), c.getDouble(8), c.getDouble(9),
                     c.getString(10) ?: "", items, c.getInt(12) != 0)
@@ -11945,7 +11972,7 @@ fun billsForPhone(ctx: Context, phone: String): List<CustomerBill> {
                     c.getDouble(8), c.getString(9) ?: "", summary))
             }
         }
-    } catch(e: Exception) { }
+    } catch(e: Exception) { noteLoadError("billsForPhone", e) }
     return out
 }
 
@@ -11991,7 +12018,7 @@ fun loadCustomers(ctx: Context): List<BuyerInfo> {
                 if(out.none { it.name.equals(b.name, true) && it.phone == b.phone }) out.add(b)
             }
         }
-    } catch(e: Exception) { }
+    } catch(e: Exception) { noteLoadError("loadCustomers", e) }
     return out
 }
 
@@ -12016,13 +12043,13 @@ fun searchBills(ctx: Context, query: String): List<BillHit> {
                         val sv = arr.optJSONObject(i)?.optString("serial") ?: ""
                         if(sv.isNotBlank() && sv.lowercase().contains(q.lowercase())) { serial = sv; break }
                     }
-                } catch(e: Exception) { }
+                } catch(e: Exception) { noteLoadError("searchBills", e) }
                 val rec = InvoiceRec(c.getString(1) ?: "", "", ms, c.getString(2) ?: "", "", c.getDouble(3),
                     0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, false, 0.0, 0.0, emptyMap())
                 hits.add(BillHit(rec, "", serial))
             }
         }
-    } catch(e: Exception) { }
+    } catch(e: Exception) { noteLoadError("searchBills", e) }
     return hits
 }
 // UPI payment link the customer scans; renders to a bitmap for the PDF canvas.
@@ -12566,7 +12593,7 @@ fun loadStock(ctx: Context): List<StockEntry> {
                 c.getDouble(4), c.getDouble(5), c.getInt(6), c.getString(7) ?: "", c.getString(8) ?: "",
                 c.getString(9) ?: "", c.getString(10) ?: "", c.getString(11) ?: ""))
         }
-    } catch(e: Exception) { }
+    } catch(e: Exception) { noteLoadError("loadStock", e) }
     return out
 }
 fun saveStock(ctx: Context, list: List<StockEntry>) {
@@ -12905,7 +12932,7 @@ fun exportCsvBills(ctx: Context, startMs: Long, endMs: Long): String {
                 sb.append(csvRow(cells))
             }
         }
-    } catch(e: Exception) { }
+    } catch(e: Exception) { noteLoadError("exportCsvBills", e) }
     return sb.toString()
 }
 fun exportWorkbook(ctx: Context): ByteArray {
@@ -13257,12 +13284,12 @@ fun loadLedger(ctx: Context): List<LedgerEntry> {
         db(ctx).readableDatabase.rawQuery("SELECT id,date,party,type,amt,descr FROM ledger ORDER BY id", null).use { c ->
             while(c.moveToNext()) l.add(LedgerEntry(c.getLong(0), c.getString(1) ?: "", c.getString(2) ?: "", c.getString(3) ?: "", c.getDouble(4), c.getString(5) ?: ""))
         }
-    } catch(e: Exception) { }
+    } catch(e: Exception) { noteLoadError("loadLedger", e) }
     return l
 }
-fun deleteLedgerEntry(ctx: Context, id: Long) {
-    try { db(ctx).writableDatabase.delete("ledger", "id=?", arrayOf(id.toString())) } catch(e: Exception) { }
-}
+fun deleteLedgerEntry(ctx: Context, id: Long): Boolean = try {
+    db(ctx).writableDatabase.delete("ledger", "id=?", arrayOf(id.toString())) > 0
+} catch(e: Exception) { noteLoadError("ledger delete", e); false }
 fun numberToWords(num: Long): String {
     if(num==0L) return "Zero"
     val u=arrayOf("","One","Two","Three","Four","Five","Six","Seven","Eight","Nine","Ten","Eleven","Twelve","Thirteen","Fourteen","Fifteen","Sixteen","Seventeen","Eighteen","Nineteen")
