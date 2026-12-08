@@ -2737,7 +2737,7 @@ fun SalesReportScreen() {
         Row(Modifier.fillMaxWidth().padding(top = 10.dp).horizontalScroll(rememberScrollState())) {
             listOf("daily" to "Daily", "brands" to "Brands", "log" to "Log").forEach { (id, label) ->
                 val on = tab == id
-                OutlinedButton(onClick = { tab = id }, modifier = Modifier.padding(end = 6.dp),
+                OutlinedButton(onClick = { tab = id }, modifier = Modifier.padding(end = 6.dp).testTag("tab_" + id),
                     contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 12.dp, vertical = 2.dp),
                     colors = ButtonDefaults.outlinedButtonColors(containerColor = if(on) Color(0xFF2E7D32) else Color.Transparent)) {
                     Text(label, fontSize = 12.sp, color = if(on) Color.White else Color.Black)
@@ -4359,7 +4359,7 @@ fun FinanceScreen() {
         Row(Modifier.fillMaxWidth().padding(top = 8.dp).horizontalScroll(rememberScrollState())) {
             listOf("PENDING" to "Awaited", "SETTLED" to "Settled", "CANCELLED" to "Cancelled", "DOA" to "DOA", "ALL" to "All").forEach { (id, label) ->
                 val on = filter == id
-                OutlinedButton(onClick = { filter = id }, modifier = Modifier.padding(end = 6.dp),
+                OutlinedButton(onClick = { filter = id }, modifier = Modifier.padding(end = 6.dp).testTag("sub_" + id),
                     contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 10.dp, vertical = 2.dp),
                     colors = ButtonDefaults.outlinedButtonColors(containerColor = if(on) Color(0xFF2E7D32) else Color.Transparent)) {
                     Text(label, fontSize = 11.sp, maxLines = 1, color = if(on) Color.White else Color.Black)
@@ -4651,7 +4651,7 @@ fun TradeInsScreen() {
             Row(Modifier.fillMaxWidth().padding(top = 8.dp)) {
                 listOf("awaiting" to "In the drawer", "collected" to "Collected", "all" to "All").forEach { (id, label) ->
                     val on = filter == id
-                    OutlinedButton(onClick = { filter = id }, modifier = Modifier.padding(end = 4.dp),
+                    OutlinedButton(onClick = { filter = id }, modifier = Modifier.padding(end = 4.dp).testTag("sub_" + id),
                         contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
                         colors = ButtonDefaults.outlinedButtonColors(containerColor = if(on) Color(0xFF2E7D32) else Color.Transparent)) {
                         Text(label, fontSize = 10.sp, maxLines = 1, color = if(on) Color.White else Color.Black)
@@ -6214,7 +6214,7 @@ fun <T> loadState(initial: T, key1: Any?, key2: Any? = null, loader: suspend () 
         Row(Modifier.fillMaxWidth().padding(top = 6.dp)) {
             listOf("accounts" to "Accounts", "matrix" to "Matrix", "daybook" to "Day book").forEach { (id, label) ->
                 val on = tab == id
-                OutlinedButton(onClick = { tab = id; page = 0 }, modifier = Modifier.weight(1f).padding(end = 4.dp),
+                OutlinedButton(onClick = { tab = id; page = 0 }, modifier = Modifier.weight(1f).padding(end = 4.dp).testTag("tab_" + id),
                     contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 6.dp, vertical = 2.dp),
                     colors = ButtonDefaults.outlinedButtonColors(containerColor = if(on) Color(0xFF2E7D32) else Color.Transparent)) {
                     Text(label, fontSize = 11.sp, maxLines = 1, color = if(on) Color.White else Color.Black)
@@ -6943,7 +6943,7 @@ fun StockMasterScreen(onDone: () -> Unit) {
         }
         Row(Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
             listOf("models" to "Models", "brands" to "Brands", "distributors" to "Distributors", "vendors" to "Vendors").forEach { (id, label) ->
-                Button(onClick = { tab = id }, modifier = Modifier.weight(1f).padding(horizontal = 2.dp),
+                Button(onClick = { tab = id }, modifier = Modifier.weight(1f).padding(horizontal = 2.dp).testTag("tab_" + id),
                     colors = ButtonDefaults.buttonColors(containerColor = if(tab == id) Color(0xFF2E7D32) else Color.LightGray)) {
                     Text(label, fontSize = 11.sp, maxLines = 1, color = if(tab == id) Color.White else Color.Black)
                 }
@@ -9072,7 +9072,7 @@ fun DevOptionsScreen(onBack: () -> Unit) {
             listOf("business" to "Business", "team" to "Team", "security" to "Security", "backup" to "Backup").forEach { (id, label) ->
                 // a four-tab row with the default 24dp button padding clips the longer labels,
                 // which is exactly what the launch screenshot caught
-                Button(onClick = { settingsTab = id }, modifier = Modifier.weight(1f).padding(horizontal = 1.dp),
+                Button(onClick = { settingsTab = id }, modifier = Modifier.weight(1f).padding(horizontal = 1.dp).testTag("sub_" + id),
                     contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 2.dp, vertical = 6.dp),
                     colors = ButtonDefaults.buttonColors(containerColor = if(settingsTab == id) Color(0xFF2E7D32) else Color.LightGray)) {
                     Text(label, fontSize = 11.sp, color = if(settingsTab == id) Color.White else Color.Black,

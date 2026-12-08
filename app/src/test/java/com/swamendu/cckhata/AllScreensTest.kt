@@ -3,6 +3,8 @@ package com.swamendu.cckhata
 import android.content.Context
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.onRoot
 import com.github.takahirom.roborazzi.captureRoboImage
 import org.json.JSONArray
@@ -190,4 +192,53 @@ class AllScreensTest {
     @Test fun s17_settings() = shot("s17-settings") { SettingsScreen(false, {}, {}) }
     @Test fun s18_about() = shot("s18-about") { AboutScreen({}, {}) }
     @Test fun s19_developer_options() = shot("s19-developer-options") { DevOptionsScreen({}) }
+
+    // ---- sub-sections: the tabs, the segments, and the screens reached only by a button
+
+    private fun shotAfter(name: String, vararg tags: String, content: @androidx.compose.runtime.Composable () -> Unit) {
+        compose.setContent { MaterialTheme(colorScheme = AppColorScheme) { content() } }
+        compose.waitForIdle()
+        Thread.sleep(350)
+        for (t in tags) {
+            compose.onNodeWithTag(t).performClick()
+            compose.waitForIdle()
+            Thread.sleep(250)
+        }
+        Thread.sleep(450)
+        compose.waitForIdle()
+        compose.onRoot().captureRoboImage("build/screenshots/screens/$name.png")
+    }
+
+    @Test fun s20_customers_segments() = shotAfter("s20-customers-segments", "crmSegment") { CrmScreen() }
+    @Test fun s21_ledger_matrix() = shotAfter("s21-ledger-matrix", "tab_matrix") { LedgerScreen() }
+    @Test fun s22_ledger_daybook() = shotAfter("s22-ledger-daybook", "tab_daybook") { LedgerScreen() }
+    @Test fun s23_tradeins_collected() = shotAfter("s23-tradeins-collected", "sub_collected") { TradeInsScreen() }
+    @Test fun s24_tradeins_all() = shotAfter("s24-tradeins-all", "sub_all") { TradeInsScreen() }
+    @Test fun s25_sales_brands() = shotAfter("s25-sales-brands", "tab_brands") { SalesReportScreen() }
+    @Test fun s26_sales_log() = shotAfter("s26-sales-log", "tab_log") { SalesReportScreen() }
+    @Test fun s27_settings_team() = shotAfter("s27-settings-team", "sub_team") { SettingsScreen(false, {}, {}) }
+    @Test fun s28_settings_security() = shotAfter("s28-settings-security", "sub_security") { SettingsScreen(false, {}, {}) }
+    @Test fun s29_settings_backup() = shotAfter("s29-settings-backup", "sub_backup") { SettingsScreen(false, {}, {}) }
+
+    @Test fun s30_stock_master_models() = shot("s30-stock-master-models") { StockMasterScreen({}) }
+    @Test fun s31_stock_master_brands() = shotAfter("s31-stock-master-brands", "tab_brands") { StockMasterScreen({}) }
+    @Test fun s32_stock_master_distributors() = shotAfter("s32-stock-master-distributors", "tab_distributors") { StockMasterScreen({}) }
+    @Test fun s33_stock_master_vendors() = shotAfter("s33-stock-master-vendors", "tab_vendors") { StockMasterScreen({}) }
+
+    @Test fun s34_goods_receipt() = shot("s34-goods-receipt") { GrnScreen({}) }
+    @Test fun s35_stock_audit() = shot("s35-stock-audit") { StockAuditScreen({}) }
+    @Test fun s36_purchase_entry() = shot("s36-purchase-entry") { PurchaseScreen({}) }
+    @Test fun s37_serials() = shot("s37-serials") { SerialScreen(1L, 1L, {}) }
+    @Test fun s38_login() {
+        val ctx = RuntimeEnvironment.getApplication()
+        shot("s38-login") { LoginScreen(ctx.getSharedPreferences("penkhata_data", Context.MODE_PRIVATE), {}) }
+    }
+    @Test fun s39_onboarding() = shot("s39-onboarding") { OnboardingScreen({ _, _ -> }) }
+    @Test fun s40_bill_sheet() {
+        val ctx = RuntimeEnvironment.getApplication()
+        val ms = db(ctx).readableDatabase.rawQuery("SELECT ms FROM bills ORDER BY ms DESC LIMIT 1", null).use {
+            if (it.moveToNext()) it.getLong(0) else 0L
+        }
+        shot("s40-bill-sheet") { BillSheet(ms, {}, {}) }
+    }
 }
