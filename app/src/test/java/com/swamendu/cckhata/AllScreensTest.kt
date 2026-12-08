@@ -70,15 +70,15 @@ class AllScreensTest {
         // four bills: a walk-in with an exchange, a B2B sale, a financed sale, and a small one
         insertBill(ctx, now - 3 * day, "MOBMAN/26-27/02051", "SANDHYARANI SAMAL", "9776124931", "21", "",
             22000.0, 18644.07, 1677.97, 1677.97, 0.0, 3355.93, false,
-            "REDMI NOTE 15", "350600000000310", 1, 22000.0, 18.0, 18644.07, 3355.93,
+            "REDMI NOTE 15", "350600000000310", 1.0, 22000.0, 18.0, 18644.07, 3355.93,
             "REDMI", 12000.0, 6644.07, 19000.0, 0.0, 19000.0, 0.0, 0.0, "", 3000.0)
         insertBill(ctx, now - 12 * day, "MOBMAN/26-27/02044", "RITESH KAR", "9703967413", "21",
             "21AABCU9603R1ZM", 60833.0, 51553.39, 4639.81, 4639.81, 0.0, 9279.62, false,
-            "SAMSUNG GALAXY S25 ULTRA", "356289265726685", 1, 60833.0, 18.0, 51553.39, 9279.62,
+            "SAMSUNG GALAXY S25 ULTRA", "356289265726685", 1.0, 60833.0, 18.0, 51553.39, 9279.62,
             "SAMSUNG", 92000.0, -40446.61, 60833.0, 0.0, 0.0, 0.0, 60833.0, "", 0.0)
         insertBill(ctx, now - 20 * day, "MOBMAN/26-27/02038", "ARJUN KAR", "9907439414", "21", "",
             15999.0, 13558.47, 1220.26, 1220.26, 0.0, 2440.53, false,
-            "REDMI NOTE 15", "350600000000311", 1, 15999.0, 18.0, 13558.47, 2440.53,
+            "REDMI NOTE 15", "350600000000311", 1.0, 15999.0, 18.0, 13558.47, 2440.53,
             "REDMI", 12000.0, 1558.47, 0.0, 0.0, 0.0, 0.0, 15999.0, "FINANCE|IDFC First Bank|24|1400|15999|40626618", 0.0)
 
         // a trade-in the vendor has priced but not yet collected, and one already collected
