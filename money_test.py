@@ -1606,6 +1606,50 @@ def test_a_failed_write_is_never_a_silent_success():
         ok(fname + " records its failure", "noteLoadError(" in body_of(fname))
 
 
+def test_the_sales_day_table_is_asked_for_by_number_not_by_text():
+    """The sales report filtered a "dd-MMM-yyyy" text column, which compares alphabetically.
+
+    Asking for December returned none of December's own days and the first of January instead,
+    because "05-Dec-2026" <= "01-Jan-2027" is false at the day digit. The bills count came from a
+    different, correct query, so the header showed one right figure and three wrong ones.
+    """
+    import os, re, sqlite3
+    root = os.path.dirname(os.path.abspath(__file__))
+    src = open(os.path.join(root, "app", "src", "main", "java", "com", "swamendu",
+                            "cckhata", "MainActivity.kt"), encoding="utf-8").read()
+
+    # the reader must filter on ms
+    i = src.index("fun loadSalesDay(")
+    body = src[i:i + 900]
+    ok("the day table is filtered by number", "WHERE ms >= ? AND ms < ?" in body)
+    ok("and no longer by the day text", "WHERE day >= ?" not in body)
+    ok("the table carries that number", "ms INTEGER DEFAULT 0" in src)
+    ok("an old table is rebuilt, not read as empty", "salesDayHasMs(ctx)" in src)
+    ok("the stored value is the taxable one", 'if(o.has("taxable")) o.optDouble("taxable", 0.0)' in src)
+    ok("the bill count is written, not left at zero", 'cv.put("bills", v[3].toInt())' in src)
+
+    # the real thing: a month with rows either side of it
+    con = sqlite3.connect(":memory:")
+    con.execute("CREATE TABLE sales_day(day TEXT, brand TEXT, units REAL, value REAL, ms INTEGER)")
+    dec, jan, nov = 1764547200000, 1767225600000, 1761868800000   # 1 Dec, 1 Jan, 31 Oct 2025
+    con.executemany("INSERT INTO sales_day VALUES(?,?,?,?,?)", [
+        ("31-Oct-2025", "REDMI", 1, 1000.0, nov),
+        ("05-Dec-2025", "REDMI", 2, 5000.0, dec),
+        ("20-Dec-2025", "SAMSUNG", 1, 3000.0, dec + 19 * 86400000),
+        ("01-Jan-2026", "REDMI", 1, 9000.0, jan),
+    ])
+    got = con.execute("SELECT day, units, value FROM sales_day WHERE ms >= ? AND ms < ? ORDER BY ms",
+                      (dec, jan)).fetchall()
+    ok("a month returns its own days only", [r[0] for r in got] == ["05-Dec-2025", "20-Dec-2025"])
+    check("the month's units", sum(r[1] for r in got), 3)
+    check("the month's value", sum(r[2] for r in got), 8000.0)
+
+    # and the old way, to show what it did
+    old = con.execute("SELECT day FROM sales_day WHERE day >= ? AND day <= ?",
+                      ("01-Dec-2025", "01-Jan-2026")).fetchall()
+    ok("the text filter missed December's own days", "05-Dec-2025" not in [r[0] for r in old])
+
+
 def test_reset_rebuilds_the_bill_form():
     """A hand-written reset list drifts: nameLocked was never on it, so RESET left the buyer
     locked to a customer whose details it had just erased. This guards the shape of the fix,
@@ -2305,6 +2349,7 @@ def main():
                test_a_cash_shop_is_told_about_a_bill_left_open,
                test_about_dev_tools_and_crash_reports,
                test_a_failed_write_is_never_a_silent_success,
+               test_the_sales_day_table_is_asked_for_by_number_not_by_text,
                test_table_13_adds_up,
                test_cash_limit_section_186,
                test_the_two_mandatory_gates,

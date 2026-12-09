@@ -2699,11 +2699,10 @@ fun SalesReportScreen() {
     }
     // the summary is rebuilt the first time the screen finds it empty, then read in its place
     val dayRows by produceState(initialValue = emptyList<DayBrand>(), monthStart) {
-        val from = SimpleDateFormat("dd-MMM-yyyy", Locale.ENGLISH).format(Date(monthStart))
-        val to = SimpleDateFormat("dd-MMM-yyyy", Locale.ENGLISH).format(Date(monthEnd))
         value = withContext(Dispatchers.IO) {
-            if(salesDayIsEmpty(ctx)) rebuildSalesDay(ctx)
-            loadSalesDay(ctx, from, to)
+            // a table built before PP-12 has no ms column filled, so rebuild rather than read zeros
+            if(salesDayIsEmpty(ctx) || !salesDayHasMs(ctx)) rebuildSalesDay(ctx)
+            loadSalesDay(ctx, monthStart, monthEnd)
         }
     }
 
@@ -10148,13 +10147,17 @@ fun loadSupplierDues(ctx: Context): List<SupplierDue> {
 fun rebuildSalesDay(ctx: Context): Int {
     return try {
         val dbh = db(ctx).writableDatabase
-        val agg = HashMap<String, DoubleArray>()   // "day|brand" -> units, value, cogs
-        dbh.rawQuery("SELECT IFNULL(date,''), IFNULL(cogs,0), IFNULL(lines,'') FROM bills " +
+        val agg = HashMap<String, DoubleArray>()   // "day|brand" -> units, value, cogs, bills
+        val whenOf = HashMap<String, Long>()       // "day|brand" -> the day as a number
+        val seenInv = HashMap<String, MutableSet<String>>()
+        dbh.rawQuery("SELECT IFNULL(date,''), IFNULL(cogs,0), IFNULL(lines,''), IFNULL(ms,0), IFNULL(inv,'') FROM bills " +
             "WHERE IFNULL(quote,0) = 0 AND IFNULL(cancelled,0) = 0", null).use { c ->
             while(c.moveToNext()) {
                 val day = (c.getString(0) ?: "").take(10)
                 if(day.isBlank()) continue
                 val cogs = c.getDouble(1)
+                val dayMs = c.getLong(3)
+                val invNo = c.getString(4) ?: ""
                 val arr = try { org.json.JSONArray(c.getString(2) ?: "[]") } catch(e: Exception) { org.json.JSONArray() }
                 val units = HashMap<String, Double>()
                 val amount = HashMap<String, Double>()
@@ -10162,17 +10165,25 @@ fun rebuildSalesDay(ctx: Context): Int {
                 for(i in 0 until arr.length()) {
                     val o = arr.optJSONObject(i) ?: continue
                     val qty = o.optDouble("qty", 1.0)
-                    val amt = qty * o.optDouble("rate", 0.0)
+                    val tr = o.optDouble("taxRate", 18.0).coerceIn(0.0, 100.0)
+                    // the line's taxable value, the same figure the bill stores - not qty x rate,
+                    // which carries the discount and the GST into a figure labelled "Value"
+                    val amt = if(o.has("taxable")) o.optDouble("taxable", 0.0)
+                              else qty * o.optDouble("rate", 0.0) / (1.0 + tr / 100.0)
                     val b = o.optString("brand").ifBlank { "OTHER" }.uppercase(Locale.ENGLISH)
                     units[b] = (units[b] ?: 0.0) + qty
                     amount[b] = (amount[b] ?: 0.0) + amt
                     sum += amt
                 }
                 for(b in amount.keys) {
-                    val row = agg.getOrPut(day + "|" + b) { DoubleArray(3) }
+                    val key = day + "|" + b
+                    val row = agg.getOrPut(key) { DoubleArray(4) }
                     row[0] += units[b] ?: 0.0
                     row[1] += amount[b] ?: 0.0
                     row[2] += cogs * (if(sum > 0) (amount[b] ?: 0.0) / sum else 0.0)
+                    if(dayMs > 0) whenOf[key] = dayMs
+                    val set = seenInv.getOrPut(key) { HashSet() }
+                    if(invNo.isNotBlank() && set.add(invNo)) row[3] += 1.0
                 }
             }
         }
@@ -10185,6 +10196,7 @@ fun rebuildSalesDay(ctx: Context): Int {
                 val cv = android.content.ContentValues()
                 cv.put("day", parts[0]); cv.put("brand", parts[1])
                 cv.put("units", v[0]); cv.put("value", v[1]); cv.put("cogs", v[2])
+                cv.put("bills", v[3].toInt()); cv.put("ms", whenOf[k] ?: 0L)
                 dbh.insertWithOnConflict("sales_day", null, cv, android.database.sqlite.SQLiteDatabase.CONFLICT_REPLACE)
             }
             dbh.setTransactionSuccessful()
@@ -10195,17 +10207,26 @@ fun rebuildSalesDay(ctx: Context): Int {
 
 data class DayBrand(val day: String, val brand: String, val units: Double, val value: Double)
 
-fun loadSalesDay(ctx: Context, fromDay: String, toDay: String): List<DayBrand> {
+// Filtered on ms. The day column stays for display, but a "dd-MMM-yyyy" string compares
+// alphabetically - asking for December returned none of December and the first of January.
+fun loadSalesDay(ctx: Context, fromMs: Long, toMs: Long): List<DayBrand> {
     val out = mutableListOf<DayBrand>()
     try {
         db(ctx).readableDatabase.rawQuery(
-            "SELECT day, brand, IFNULL(units,0), IFNULL(value,0) FROM sales_day WHERE day >= ? AND day <= ? ORDER BY day DESC",
-            arrayOf(fromDay, toDay)).use { c ->
+            "SELECT day, brand, IFNULL(units,0), IFNULL(value,0) FROM sales_day WHERE ms >= ? AND ms < ? ORDER BY ms DESC",
+            arrayOf(fromMs.toString(), toMs.toString())).use { c ->
             while(c.moveToNext()) out.add(DayBrand(c.getString(0) ?: "", c.getString(1) ?: "", c.getDouble(2), c.getDouble(3)))
         }
     } catch(e: Exception) { }
     return out
 }
+
+// An old table has rows but no ms on any of them, which would make every month look empty.
+fun salesDayHasMs(ctx: Context): Boolean = try {
+    db(ctx).readableDatabase.rawQuery("SELECT COUNT(*) FROM sales_day WHERE IFNULL(ms,0) > 0", null).use { c ->
+        c.moveToNext() && c.getInt(0) > 0
+    }
+} catch(e: Exception) { false }
 
 fun salesDayIsEmpty(ctx: Context): Boolean {
     return try {
@@ -12325,6 +12346,7 @@ class PenDb(ctx: Context) : android.database.sqlite.SQLiteOpenHelper(ctx, "penkh
             "noCombine" to "TEXT DEFAULT ''", "settleBy" to "TEXT DEFAULT 'Credit note'",
             "settlement" to "TEXT DEFAULT 'COMMERCIAL'"))
         healColumns(db, "stock", listOf("marginScheme" to "INTEGER DEFAULT 0"))
+        healColumns(db, "sales_day", listOf("ms" to "INTEGER DEFAULT 0", "bills" to "INTEGER DEFAULT 0"))
         healColumns(db, "bills", listOf("reported" to "INTEGER DEFAULT 0"))
         healColumns(db, "bills", listOf("posState" to "TEXT DEFAULT ''",
             "bPan" to "TEXT DEFAULT ''", "form97" to "INTEGER DEFAULT 0"))
@@ -12386,8 +12408,11 @@ class PenDb(ctx: Context) : android.database.sqlite.SQLiteOpenHelper(ctx, "penkh
             safeExec(db, """CREATE TABLE IF NOT EXISTS grn_payments(id INTEGER PRIMARY KEY AUTOINCREMENT,
                 grnId INTEGER DEFAULT 0, distributor TEXT DEFAULT '', ms INTEGER DEFAULT 0, amount REAL DEFAULT 0,
                 mode TEXT DEFAULT 'NEFT', ref TEXT DEFAULT '', note TEXT DEFAULT '', kind TEXT DEFAULT 'CHALLAN')""")
+            // ms is the day as a number. "dd-MMM-yyyy" compares alphabetically, not by date, so a
+            // month asked for in that form returns the wrong days - and did, until PP-12.
             safeExec(db, """CREATE TABLE IF NOT EXISTS sales_day(day TEXT, brand TEXT, units REAL DEFAULT 0,
-                value REAL DEFAULT 0, cogs REAL DEFAULT 0, bills INTEGER DEFAULT 0, PRIMARY KEY(day, brand))""")
+                value REAL DEFAULT 0, cogs REAL DEFAULT 0, bills INTEGER DEFAULT 0,
+                ms INTEGER DEFAULT 0, PRIMARY KEY(day, brand))""")
             safeExec(db, "CREATE INDEX IF NOT EXISTS idx_sales_day ON sales_day(day)")
             safeExec(db, "CREATE INDEX IF NOT EXISTS idx_units_grn ON units(grnId)")
             safeExec(db, """CREATE TABLE IF NOT EXISTS skus(sku TEXT PRIMARY KEY, brand TEXT, category TEXT, model TEXT,
