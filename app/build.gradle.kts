@@ -74,6 +74,7 @@ dependencies {
 tasks.withType<Test>().configureEach {
     testLogging {
         events("passed", "skipped", "failed")
-        showStandardStreams = false
+        showStandardStreams = true
+        exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL
     }
 }
