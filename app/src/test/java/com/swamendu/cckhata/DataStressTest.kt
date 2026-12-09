@@ -47,6 +47,12 @@ class DataStressTest {
     fun seedAYear() {
         val ctx = RuntimeEnvironment.getApplication()
         now = System.currentTimeMillis()
+        // The database is not reset between tests in a class, so bills piled up and the summary
+        // table went stale against them. Each test gets its own shop, emptied first.
+        listOf("bills", "stock", "customers", "sales_day", "trade_ins", "ledger", "grn",
+               "finance", "expenses", "units", "credit_notes", "vendors").forEach { t ->
+            try { db(ctx).writableDatabase.delete(t, null, null) } catch (e: Exception) { }
+        }
         ctx.getSharedPreferences("penkhata_data", Context.MODE_PRIVATE).edit().apply {
             putString("sName", "STRESS SHOP")
             putString("sState", "21")
