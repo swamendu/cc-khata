@@ -3559,7 +3559,9 @@ fun GstScreen() {
                     }
                 }
                 row("B2B invoices", g.b2b.size.toString() + "  \u00b7  \u20b9" + inr(g.b2b.sumOf { it.taxable }), false, Color(0xFF1A1A1A))
-                row("B2C large (inter-state, over 2.5L)", g.b2cLarge.size.toString() + "  \u00b7  \u20b9" + inr(g.b2cLarge.sumOf { it.taxable }), false, Color(0xFF1A1A1A))
+                // the label says which limit this month was judged against, because it changed
+                row("B2C large (inter-state, over " + inr(b2cLargeLimitFor(monthStart)) + ")",
+                    g.b2cLarge.size.toString() + "  \u00b7  \u20b9" + inr(g.b2cLarge.sumOf { it.taxable }), false, Color(0xFF1A1A1A))
                 row("B2C small (summarised)", g.b2cSmall.size.toString() + "  \u00b7  \u20b9" + inr(g.b2cSmall.sumOf { it.taxable }), false, Color(0xFF1A1A1A))
                 Divider(Modifier.padding(vertical = 4.dp))
                 row("Taxable value", "\u20b9" + fmt(g.taxable), false, Color(0xFF1A1A1A))
@@ -11385,9 +11387,21 @@ data class Gstr1(val b2b: List<Gstr1Bill> = emptyList(), val b2cLarge: List<Gstr
     val netTaxable: Double get() = taxable - cnTaxable
 }
 
-// 2.5 lakh is the line the government draws between a B2C invoice that is listed and one that is
-// only summarised - and it only applies to inter-state supply.
-const val B2C_LARGE_LIMIT = 250000.0
+// The line between a B2C invoice that is listed and one that is only summarised, and it only
+// applies to inter-state supply. It is not one number: it was 2.5 lakh until the return for
+// July 2024, and 1 lakh from the August 2024 return onwards (Notification 12/2024-Central Tax,
+// amending Rule 59(4)). A single constant would classify an old month by today's rule.
+const val B2C_LARGE_LIMIT_OLD = 250000.0
+const val B2C_LARGE_LIMIT_NEW = 100000.0
+
+// The first day of the return period the new limit applies to: 1 August 2024.
+fun b2cThresholdChangedAt(): Long = java.util.Calendar.getInstance().apply {
+    clear()
+    set(2024, java.util.Calendar.AUGUST, 1, 0, 0, 0)
+}.timeInMillis
+
+fun b2cLargeLimitFor(ms: Long): Double =
+    if(ms >= b2cThresholdChangedAt()) B2C_LARGE_LIMIT_NEW else B2C_LARGE_LIMIT_OLD
 
 fun loadGstr1(ctx: Context, fromMs: Long, toMs: Long): Gstr1 {
     val b2b = mutableListOf<Gstr1Bill>(); val large = mutableListOf<Gstr1Bill>(); val small = mutableListOf<Gstr1Bill>()
@@ -11397,16 +11411,18 @@ fun loadGstr1(ctx: Context, fromMs: Long, toMs: Long): Gstr1 {
         db(ctx).readableDatabase.rawQuery(
             "SELECT IFNULL(inv,''), IFNULL(date,''), IFNULL(buyer,''), IFNULL(bgst,''), IFNULL(bstate,''), " +
             "IFNULL(taxable,0), IFNULL(cgst,0), IFNULL(sgst,0), IFNULL(igst,0), IFNULL(total,0), IFNULL(interState,0), " +
-            "IFNULL(cancelled,0), IFNULL(lines,'') FROM bills WHERE ms >= ? AND ms < ? AND IFNULL(quote,0) = 0 ORDER BY ms",
+            "IFNULL(cancelled,0), IFNULL(lines,''), IFNULL(ms,0) FROM bills WHERE ms >= ? AND ms < ? AND IFNULL(quote,0) = 0 ORDER BY ms",
             arrayOf(fromMs.toString(), toMs.toString())).use { c ->
             while(c.moveToNext()) {
                 if(c.getInt(11) != 0) { cancelled++; continue }
+                val billMs = c.getLong(13)
                 val b = Gstr1Bill(c.getString(0) ?: "", c.getString(1) ?: "", c.getString(2) ?: "",
                     c.getString(3) ?: "", c.getString(4) ?: "", c.getDouble(5), c.getDouble(6), c.getDouble(7),
                     c.getDouble(8), c.getDouble(9), c.getInt(10) != 0)
                 when {
                     b.gstin.isNotBlank() -> b2b.add(b)
-                    b.interState && b.invoiceValue > B2C_LARGE_LIMIT -> large.add(b)
+                    // the limit in force on the day of the invoice, not the one in force today
+                    b.interState && b.invoiceValue > b2cLargeLimitFor(billMs) -> large.add(b)
                     else -> small.add(b)
                 }
                 // table 12: HSN-wise quantity, taxable value and tax

@@ -1288,7 +1288,7 @@ def test_a_trade_in_does_not_shrink_a_sale():
     root = os.path.dirname(os.path.abspath(__file__))
     src = open(os.path.join(root, "app", "src", "main", "java", "com", "swamendu",
                             "cckhata", "MainActivity.kt"), encoding="utf-8").read()
-    ok("B2C large uses the invoice value", "b.interState && b.invoiceValue > B2C_LARGE_LIMIT" in src)
+    ok("B2C large uses the invoice value", "b.interState && b.invoiceValue > b2cLargeLimitFor(billMs)" in src)
     ok("and the reports screen does too",
        "monthInv.sumOf { it.taxable + it.cgst + it.sgst + it.igst }" in src)
     ok("the invoice value is the four tax columns added", "taxable + cgst + sgst + igst" in src)
@@ -1648,6 +1648,60 @@ def test_the_sales_day_table_is_asked_for_by_number_not_by_text():
     old = con.execute("SELECT day FROM sales_day WHERE day >= ? AND day <= ?",
                       ("01-Dec-2025", "01-Jan-2026")).fetchall()
     ok("the text filter missed December's own days", "05-Dec-2025" not in [r[0] for r in old])
+
+
+def test_the_b2c_large_limit_follows_the_rule_in_force_that_month():
+    """The limit was 2.5 lakh until the July 2024 return and 1 lakh from August 2024.
+
+    Notification 12/2024-Central Tax amended Rule 59(4) from 1 August 2024. A single constant
+    puts every inter-state invoice between one and two and a half lakh in the wrong table - and
+    a phone shop sells flagship handsets in exactly that band.
+    """
+    import os, re
+    root = os.path.dirname(os.path.abspath(__file__))
+    src = open(os.path.join(root, "app", "src", "main", "java", "com", "swamendu",
+                            "cckhata", "MainActivity.kt"), encoding="utf-8").read()
+
+    ok("the old limit is named", "B2C_LARGE_LIMIT_OLD = 250000.0" in src)
+    ok("the new limit is named", "B2C_LARGE_LIMIT_NEW = 100000.0" in src)
+    ok("there is a switch date", "fun b2cThresholdChangedAt()" in src)
+    ok("and a per-invoice lookup", "fun b2cLargeLimitFor(ms: Long)" in src)
+    ok("the classification asks for the day of the invoice",
+       "b.interState && b.invoiceValue > b2cLargeLimitFor(billMs)" in src)
+    ok("the invoice date is read from the bill", "IFNULL(ms,0) FROM bills WHERE ms >= ?" in src)
+    ok("the screen says which limit it applied",
+       'b2cLargeLimitFor(monthStart)' in src)
+    ok("no stale constant is left in the classification",
+       "b.invoiceValue > B2C_LARGE_LIMIT " not in src)
+
+    # the boundary, mirrored
+    import datetime
+    changed = datetime.datetime(2024, 8, 1)
+    def limit(d): return 100000.0 if d >= changed else 250000.0
+    def table(d, invoice_value, inter_state, gstin):
+        if gstin: return "b2b"
+        if inter_state and invoice_value > limit(d): return "large"
+        return "small"
+
+    ok("July 2024, 2 lakh was still under the old 2.5 lakh line",
+       table(datetime.datetime(2024, 7, 15), 200000.0, True, "") == "small")
+    ok("July 2024, 3 lakh was over it",
+       table(datetime.datetime(2024, 7, 15), 300000.0, True, "") == "large")
+    ok("the same 2 lakh invoice in August 2024 is now large",
+       table(datetime.datetime(2024, 8, 15), 200000.0, True, "") == "large")
+    ok("August 2024, 2 lakh, inter-state -> large",
+       table(datetime.datetime(2024, 8, 15), 200000.0, True, "") == "large")
+    ok("August 2024, 90 thousand, inter-state -> small",
+       table(datetime.datetime(2024, 8, 15), 90000.0, True, "") == "small")
+    ok("exactly 1 lakh is not over the line",
+       table(datetime.datetime(2024, 8, 15), 100000.0, True, "") == "small")
+    ok("one rupee over is",
+       table(datetime.datetime(2024, 8, 15), 100000.01, True, "") == "large")
+    ok("intra-state never goes to large",
+       table(datetime.datetime(2024, 8, 15), 900000.0, False, "") == "small")
+    ok("a buyer with a GSTIN is B2B whatever the size",
+       table(datetime.datetime(2024, 8, 15), 900000.0, True, "21AABCU9603R1ZM") == "b2b")
+    ok("the boundary is 1 August 2024", changed == datetime.datetime(2024, 8, 1))
 
 
 def test_reset_rebuilds_the_bill_form():
@@ -2350,6 +2404,7 @@ def main():
                test_about_dev_tools_and_crash_reports,
                test_a_failed_write_is_never_a_silent_success,
                test_the_sales_day_table_is_asked_for_by_number_not_by_text,
+               test_the_b2c_large_limit_follows_the_rule_in_force_that_month,
                test_table_13_adds_up,
                test_cash_limit_section_186,
                test_the_two_mandatory_gates,
