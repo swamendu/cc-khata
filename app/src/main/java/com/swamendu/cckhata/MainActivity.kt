@@ -10526,8 +10526,11 @@ fun parseGstr2bTable(table: List<List<String>>): List<Gstr2bLine> {
     val head = table[headerAt].map { it.trim().lowercase(Locale.ENGLISH) }
     fun col(vararg names: String): Int =
         head.indexOfFirst { h -> names.any { n -> h.contains(n) } }
+    // "GSTIN of supplier" contains the word supplier, so a column already spoken for is skipped
+    fun colExcept(taken: Set<Int>, vararg names: String): Int =
+        head.indices.firstOrNull { i -> i !in taken && names.any { n -> head[i].contains(n) } } ?: -1
     val cGstin = col("gstin")
-    val cName = col("trade/legal name", "legal name", "trade name", "supplier")
+    val cName = colExcept(setOf(cGstin), "trade/legal name", "legal name", "trade name", "supplier")
     val cInv = col("invoice number", "invoice no", "invoice num", "inv no", "document number")
     val cDate = col("invoice date", "document date", "inv date")
     val cTaxable = col("taxable value", "taxable")
