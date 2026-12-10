@@ -2140,6 +2140,7 @@ fun MainAppScreen() {
         "history" -> BillsScreen()
         "customers" -> CrmScreen()
         "tradeins" -> TradeInsScreen()
+        "settlements" -> SettlementsScreen()
         "about" -> AboutScreen(onBack = { currentScreen = "settings" }, onOpenDev = { currentScreen = "dev" })
         "dev" -> DevOptionsScreen(onBack = { currentScreen = "about" })
         "finance" -> FinanceScreen()
@@ -2179,6 +2180,7 @@ fun MainAppScreen() {
                     "pricelist" to "Price list",
                     "gst" to "GST returns",
                     "settings" to "Settings",
+                    "settlements" to "Settlements",
                     "about" to "About"
                 ).forEach { (id, label) ->
                     Text(label, fontSize = 16.sp, modifier = Modifier.fillMaxWidth()
@@ -3976,6 +3978,65 @@ fun SupplierPayScreen() {
         duesLoaded = true
     }
     val totalDue = dues.sumOf { it.outstanding }
+    var returning by remember { mutableStateOf(false) }
+    val returns by produceState(initialValue = emptyList<DebitNote>(), reload) {
+        value = withContext(Dispatchers.IO) { loadDebitNotes(ctx) }
+    }
+
+    if(returning) {
+        var dist by remember { mutableStateOf("") }
+        var model by remember { mutableStateOf("") }
+        var imei by remember { mutableStateOf("") }
+        var qty by remember { mutableStateOf("1") }
+        var taxable by remember { mutableStateOf("") }
+        var gst by remember { mutableStateOf("") }
+        var reason by remember { mutableStateOf("Faulty") }
+        AlertDialog(
+            onDismissRequest = { returning = false },
+            title = { Text("Return to the distributor") },
+            text = { Column(Modifier.verticalScroll(rememberScrollState())) {
+                Text("The unit leaves the shelf and the amount comes off what you owe. It is not a bill and not a credit note - it is a debit note against the distributor.",
+                    fontSize = 10.sp, color = Color.Gray)
+                OutlinedTextField(dist, { dist = it }, label = { Text("Distributor") },
+                    modifier = Modifier.fillMaxWidth().padding(top = 6.dp), singleLine = true)
+                OutlinedTextField(model, { model = it }, label = { Text("Model") },
+                    modifier = Modifier.fillMaxWidth().padding(top = 4.dp), singleLine = true)
+                OutlinedTextField(imei, { imei = it }, label = { Text("IMEI, if it has one") },
+                    modifier = Modifier.fillMaxWidth().padding(top = 4.dp), singleLine = true)
+                Row(Modifier.fillMaxWidth().padding(top = 4.dp)) {
+                    OutlinedTextField(qty, { qty = it.filter { ch -> ch.isDigit() } }, label = { Text("Qty") },
+                        modifier = Modifier.weight(1f), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
+                    Spacer(Modifier.width(6.dp))
+                    OutlinedTextField(taxable, { taxable = it.filter { ch -> ch.isDigit() || ch == '.' } },
+                        label = { Text("Taxable \u20b9") }, modifier = Modifier.weight(1f),
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
+                    Spacer(Modifier.width(6.dp))
+                    OutlinedTextField(gst, { gst = it.filter { ch -> ch.isDigit() || ch == '.' } },
+                        label = { Text("GST \u20b9") }, modifier = Modifier.weight(1f),
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
+                }
+                OutlinedTextField(reason, { reason = it }, label = { Text("Reason") },
+                    modifier = Modifier.fillMaxWidth().padding(top = 4.dp), singleLine = true)
+            } },
+            confirmButton = { TextButton(onClick = {
+                val tx = taxable.toDoubleOrNull() ?: 0.0
+                val g = gst.toDoubleOrNull() ?: 0.0
+                val q = qty.toIntOrNull() ?: 0
+                if(dist.isBlank() || model.isBlank() || q <= 0 || tx + g <= 0.0) {
+                    Toast.makeText(ctx, "A distributor, a model, a quantity and an amount are needed", Toast.LENGTH_LONG).show()
+                } else {
+                    scope.launch {
+                        val id = withContext(Dispatchers.IO) {
+                            saveDebitNote(ctx, DebitNote(0, "", dist.trim(), SimpleDateFormat("dd-MMM-yyyy", Locale.ENGLISH).format(Date()),
+                                System.currentTimeMillis(), model.trim(), imei.trim(), q, tx, g, tx + g, reason.trim()))
+                        }
+                        returning = false; reload++
+                        if(id < 0) Toast.makeText(ctx, "The return could not be recorded.", Toast.LENGTH_LONG).show()
+                    }
+                }
+            }) { Text("SAVE") } },
+            dismissButton = { TextButton(onClick = { returning = false }) { Text("CANCEL") } })
+    }
 
     if(paying != null) {
         val d = paying!!
@@ -4050,6 +4111,29 @@ fun SupplierPayScreen() {
             if(!duesLoaded) LoadingRow("Reading the challans...")
             Text("\u20b9" + inr(totalDue) + " owed to " + dues.count { it.outstanding > 0.5 } + " distributor(s)",
                 fontSize = 12.sp, color = if(totalDue > 0.5) Color.Red else Color.Gray)
+            Spacer(Modifier.height(8.dp))
+            // returns: a phone that went back is money no longer owed, and it needs a document
+            Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
+                Text("Returns to distributors", fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                TextButton(onClick = { returning = true },
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)) {
+                    Text("RECORD ONE", fontSize = 11.sp, color = Color(0xFF2E7D32))
+                }
+            }
+            if(returns.isEmpty()) {
+                Text("Nothing has gone back. A faulty handset returned to the distributor is recorded here, " +
+                     "so the amount comes off what you owe.", fontSize = 10.sp, color = Color.Gray)
+            } else {
+                Text("\u20b9" + inr(returns.sumOf { it.total }) + " in " + returns.size + " return(s), already taken off the dues above.",
+                    fontSize = 10.sp, color = Color.Gray)
+                returns.take(6).forEach { r ->
+                    Row(Modifier.fillMaxWidth().padding(vertical = 2.dp), Arrangement.SpaceBetween) {
+                        Text(r.date + "  \u00b7  " + r.model + (if(r.imei.isNotBlank()) "  \u00b7  " + r.imei.takeLast(4) else ""),
+                            fontSize = 10.sp, maxLines = 1, modifier = Modifier.weight(1f))
+                        Text("\u20b9" + inr(r.total), fontSize = 10.sp, fontWeight = FontWeight.Bold, color = Color(0xFFB26A00))
+                    }
+                }
+            }
             Spacer(Modifier.height(8.dp))
         }
         if(dues.isEmpty()) item {
@@ -8999,6 +9083,140 @@ fun DevOptionsScreen(onBack: () -> Unit) {
     }
 }
 
+@Composable
+fun SettlementsScreen() {
+    val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var monthOffset by rememberSaveable { mutableStateOf(0) }
+    var reload by remember { mutableStateOf(0) }
+    var editing by remember { mutableStateOf<DayCardUpi?>(null) }
+    var cardIn by remember { mutableStateOf("") }
+    var upiIn by remember { mutableStateOf("") }
+    var noteIn by remember { mutableStateOf("") }
+    var msg by remember { mutableStateOf("") }
+
+    val monthStart = remember(monthOffset) {
+        Calendar.getInstance().apply {
+            set(Calendar.DAY_OF_MONTH, 1); set(Calendar.HOUR_OF_DAY, 0); set(Calendar.MINUTE, 0)
+            set(Calendar.SECOND, 0); set(Calendar.MILLISECOND, 0); add(Calendar.MONTH, monthOffset)
+        }.timeInMillis
+    }
+    val monthEnd = remember(monthOffset) { Calendar.getInstance().apply { timeInMillis = monthStart; add(Calendar.MONTH, 1) }.timeInMillis }
+    val label = remember(monthOffset) { SimpleDateFormat("MMMM yyyy", Locale.ENGLISH).format(Date(monthStart)) }
+
+    val days by produceState(initialValue = emptyList<DayCardUpi>(), monthStart, reload) {
+        value = withContext(Dispatchers.IO) { loadDayCardUpi(ctx, monthStart, monthEnd) }
+    }
+    val saved by produceState(initialValue = emptyList<CardSettlement>(), monthStart, reload) {
+        value = withContext(Dispatchers.IO) { loadCardSettlements(ctx, monthStart, monthEnd) }
+    }
+
+    fun entered(day: String, mode: String): Double =
+        saved.firstOrNull { it.day == day && it.mode == mode }?.actual ?: 0.0
+
+    if(editing != null) {
+        val d = editing!!
+        AlertDialog(
+            onDismissRequest = { editing = null },
+            title = { Text("What landed in the bank?") },
+            text = { Column {
+                Text(d.day, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                Text("The bills say card " + inr(d.card) + " and UPI " + inr(d.upi) + ".",
+                    fontSize = 11.sp, color = Color.Gray)
+                OutlinedTextField(cardIn, { cardIn = it.filter { ch -> ch.isDigit() || ch == '.' } },
+                    label = { Text("Card credited \u20b9") }, modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
+                OutlinedTextField(upiIn, { upiIn = it.filter { ch -> ch.isDigit() || ch == '.' } },
+                    label = { Text("UPI credited \u20b9") }, modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
+                OutlinedTextField(noteIn, { noteIn = it }, label = { Text("Note, if any") },
+                    modifier = Modifier.fillMaxWidth().padding(top = 4.dp), singleLine = true)
+                Text("Leave a box empty to say nothing landed for that mode.", fontSize = 9.sp, color = Color.Gray)
+            } },
+            confirmButton = { TextButton(onClick = {
+                val card = cardIn.toDoubleOrNull() ?: 0.0
+                val upi = upiIn.toDoubleOrNull() ?: 0.0
+                scope.launch {
+                    withContext(Dispatchers.IO) {
+                        saveCardSettlement(ctx, d.day, "CARD", d.card, card, noteIn)
+                        saveCardSettlement(ctx, d.day, "UPI", d.upi, upi, noteIn)
+                    }
+                    msg = "Saved for " + d.day
+                    editing = null; reload++
+                }
+            }) { Text("SAVE") } },
+            dismissButton = { TextButton(onClick = { editing = null }) { Text("CANCEL") } })
+    }
+
+    val expectedCard = days.sumOf { it.card }
+    val expectedUpi = days.sumOf { it.upi }
+    val actualCard = days.sumOf { entered(it.day, "CARD") }
+    val actualUpi = days.sumOf { entered(it.day, "UPI") }
+    val gap = (expectedCard + expectedUpi) - (actualCard + actualUpi)
+
+    LazyColumn(Modifier.padding(14.dp)) {
+        item {
+            Text("SETTLEMENTS", fontSize = 24.sp, fontWeight = FontWeight.Bold)
+            Row(Modifier.fillMaxWidth().padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                TextButton(onClick = { monthOffset -= 1 }) { Text("\u2039", fontSize = 20.sp) }
+                Text(label, fontSize = 15.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                TextButton(onClick = { if(monthOffset < 0) monthOffset += 1 }) { Text("\u203a", fontSize = 20.sp) }
+            }
+            Text("What the bills took by card and UPI, against what actually reached the bank. " +
+                 "The difference is the bank's charge, or a settlement still to come.",
+                fontSize = 10.sp, color = Color.Gray)
+            if(msg.isNotBlank()) Text(msg, fontSize = 10.sp, color = Color(0xFF2E7D32), modifier = Modifier.padding(top = 3.dp))
+            Row(Modifier.fillMaxWidth().padding(top = 8.dp)) {
+                CrmTile("Card expected", "\u20b9" + inr(expectedCard), Color(0xFF1A1A1A), Modifier.weight(1f))
+                Spacer(Modifier.width(6.dp))
+                CrmTile("Card landed", "\u20b9" + inr(actualCard),
+                    if(actualCard < expectedCard - 0.5) Color(0xFFB26A00) else Color(0xFF2E7D32), Modifier.weight(1f))
+            }
+            Row(Modifier.fillMaxWidth().padding(top = 6.dp)) {
+                CrmTile("UPI expected", "\u20b9" + inr(expectedUpi), Color(0xFF1A1A1A), Modifier.weight(1f))
+                Spacer(Modifier.width(6.dp))
+                CrmTile("UPI landed", "\u20b9" + inr(actualUpi),
+                    if(actualUpi < expectedUpi - 0.5) Color(0xFFB26A00) else Color(0xFF2E7D32), Modifier.weight(1f))
+            }
+            Row(Modifier.fillMaxWidth().padding(top = 6.dp)) {
+                CrmTile("Short by", "\u20b9" + inr(gap), if(gap > 0.5) Color.Red else Color(0xFF2E7D32), Modifier.weight(1f))
+                Spacer(Modifier.width(6.dp))
+                CrmTile("Days with card or UPI", days.count { it.card > 0.5 || it.upi > 0.5 }.toString(),
+                    Color(0xFF1A1A1A), Modifier.weight(1f))
+            }
+        }
+        if(days.isEmpty()) item {
+            Text("No card or UPI payments this month.", fontSize = 13.sp, color = Color.Gray,
+                modifier = Modifier.padding(top = 12.dp))
+        }
+        items(days) { d ->
+            val c = entered(d.day, "CARD")
+            val u = entered(d.day, "UPI")
+            val rowGap = (d.card + d.upi) - (c + u)
+            Column(Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
+                Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween) {
+                    Text(d.day, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                    Text(if(rowGap > 0.5) "short \u20b9" + inr(rowGap) else "matched",
+                        fontSize = 11.sp, fontWeight = FontWeight.Bold,
+                        color = if(rowGap > 0.5) Color(0xFFB26A00) else Color(0xFF2E7D32))
+                }
+                Text("card " + inr(d.card) + " \u00b7 upi " + inr(d.upi) +
+                     (if(c > 0.5 || u > 0.5) "   landed: card " + inr(c) + " \u00b7 upi " + inr(u) else ""),
+                    fontSize = 10.sp, color = Color.Gray)
+                TextButton(onClick = {
+                    cardIn = if(c > 0.5) c.toString() else ""
+                    upiIn = if(u > 0.5) u.toString() else ""
+                    noteIn = ""; editing = d
+                }, contentPadding = PaddingValues(horizontal = 0.dp, vertical = 0.dp)) {
+                    Text(if(c > 0.5 || u > 0.5) "CHANGE" else "ENTER WHAT LANDED", fontSize = 10.sp)
+                }
+            }
+            Divider(color = Color(0x0F000000))
+        }
+        item { Spacer(Modifier.height(40.dp)) }
+    }
+}
+
 @Composable fun SettingsScreen(hasPinSet: Boolean, onDataChanged: () -> Unit, onPinSave: (String)->Unit, startTab: String = "business") {
     val focusManager = LocalFocusManager.current
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -10116,14 +10334,98 @@ fun saveGrnPayment(ctx: Context, p: GrnPayment): Long {
 }
 
 data class SupplierDue(val distributor: String, val billed: Double, val paid: Double, val unapplied: Double,
-                       val creditLimit: Double, val creditDays: Int, val oldestMs: Long, val grns: Int) {
-    val outstanding: Double get() = (billed - paid).coerceAtLeast(0.0)
+                       val creditLimit: Double, val creditDays: Int, val oldestMs: Long, val grns: Int,
+                       val returned: Double = 0.0) {
+    // a phone sent back is money no longer owed. Left unclamped: a negative due is an error worth
+    // seeing, not a zero worth hiding.
+    val outstanding: Double get() = billed - paid - returned
     val overLimit: Boolean get() = creditLimit > 0.5 && outstanding > creditLimit
     val ageDays: Int get() = if(oldestMs <= 0) 0 else ((System.currentTimeMillis() - oldestMs) / 86400000L).toInt()
     val overdue: Boolean get() = creditDays > 0 && ageDays > creditDays
 }
 
 // What the shop owes each distributor, from the challans it has received and the money it has sent.
+// ---------------------------------------------------------------- returns and settlements
+// A phone sent back to the distributor is a document, not a quiet stock adjustment: it reduces
+// what the shop owes and it has to exist for the GST return.
+data class DebitNote(val id: Long, val no: String, val distributor: String, val date: String, val ms: Long,
+                     val model: String, val imei: String, val qty: Int, val taxable: Double,
+                     val gst: Double, val total: Double, val reason: String)
+
+fun saveDebitNote(ctx: Context, d: DebitNote): Long = try {
+    val w = db(ctx).writableDatabase
+    val cv = android.content.ContentValues()
+    cv.put("no", d.no); cv.put("distributor", d.distributor); cv.put("date", d.date); cv.put("ms", d.ms)
+    cv.put("model", d.model); cv.put("imei", d.imei); cv.put("qty", d.qty)
+    cv.put("taxable", d.taxable); cv.put("gst", d.gst); cv.put("total", d.total); cv.put("reason", d.reason)
+    val id = w.insert("debit_notes", null, cv)
+    // the unit leaves the shelf, the same way a sale takes it
+    val items = listOf(InvItem(d.model, d.imei, "8517", d.qty.toDouble(), d.taxable, "pcs", 18.0))
+    deductStock(ctx, items)
+    id
+} catch(e: Exception) { noteLoadError("debit note", e); -1L }
+
+fun loadDebitNotes(ctx: Context): List<DebitNote> {
+    val out = mutableListOf<DebitNote>()
+    try {
+        db(ctx).readableDatabase.rawQuery(
+            "SELECT id,IFNULL(no,''),IFNULL(distributor,''),IFNULL(date,''),IFNULL(ms,0),IFNULL(model,'')," +
+            "IFNULL(imei,''),IFNULL(qty,0),IFNULL(taxable,0),IFNULL(gst,0),IFNULL(total,0),IFNULL(reason,'') " +
+            "FROM debit_notes ORDER BY ms DESC", null).use { c ->
+            while(c.moveToNext()) out.add(DebitNote(c.getLong(0), c.getString(1) ?: "", c.getString(2) ?: "",
+                c.getString(3) ?: "", c.getLong(4), c.getString(5) ?: "", c.getString(6) ?: "",
+                c.getInt(7), c.getDouble(8), c.getDouble(9), c.getDouble(10), c.getString(11) ?: ""))
+        }
+    } catch(e: Exception) { noteLoadError("debit notes", e) }
+    return out
+}
+
+// What a card or UPI day should have paid in, and what actually reached the bank. The difference
+// is the charge the bank took, or a settlement that has not arrived.
+data class CardSettlement(val day: String, val mode: String, val expected: Double,
+                          val actual: Double, val note: String) {
+    val gap: Double get() = expected - actual
+}
+
+fun saveCardSettlement(ctx: Context, day: String, mode: String, expected: Double, actual: Double, note: String): Boolean = try {
+    val cv = android.content.ContentValues()
+    cv.put("day", day); cv.put("mode", mode); cv.put("expected", expected); cv.put("actual", actual)
+    cv.put("note", note); cv.put("ms", System.currentTimeMillis())
+    db(ctx).writableDatabase.insertWithOnConflict("card_settlements", null, cv,
+        android.database.sqlite.SQLiteDatabase.CONFLICT_REPLACE) > 0
+} catch(e: Exception) { noteLoadError("card settlement", e); false }
+
+// What the bills say each day took on card and on UPI. The counter's side of the story; the
+// bank statement is the other one.
+data class DayCardUpi(val day: String, val card: Double, val upi: Double, val ms: Long)
+
+fun loadDayCardUpi(ctx: Context, fromMs: Long, toMs: Long): List<DayCardUpi> {
+    val out = mutableListOf<DayCardUpi>()
+    try {
+        db(ctx).readableDatabase.rawQuery(
+            "SELECT IFNULL(date,''), SUM(IFNULL(card,0)), SUM(IFNULL(upi,0)), MAX(IFNULL(ms,0)) FROM bills " +
+            "WHERE ms >= ? AND ms < ? AND IFNULL(quote,0) = 0 AND IFNULL(cancelled,0) = 0 " +
+            "GROUP BY date ORDER BY MAX(ms) DESC", arrayOf(fromMs.toString(), toMs.toString())).use { c ->
+            while(c.moveToNext()) out.add(DayCardUpi((c.getString(0) ?: "").take(10),
+                c.getDouble(1), c.getDouble(2), c.getLong(3)))
+        }
+    } catch(e: Exception) { noteLoadError("card upi by day", e) }
+    return out
+}
+
+fun loadCardSettlements(ctx: Context, fromMs: Long, toMs: Long): List<CardSettlement> {
+    val out = mutableListOf<CardSettlement>()
+    try {
+        db(ctx).readableDatabase.rawQuery(
+            "SELECT day, mode, IFNULL(expected,0), IFNULL(actual,0), IFNULL(note,'') FROM card_settlements " +
+            "WHERE ms >= ? AND ms < ? ORDER BY day DESC", arrayOf(fromMs.toString(), toMs.toString())).use { c ->
+            while(c.moveToNext()) out.add(CardSettlement(c.getString(0) ?: "", c.getString(1) ?: "",
+                c.getDouble(2), c.getDouble(3), c.getString(4) ?: ""))
+        }
+    } catch(e: Exception) { noteLoadError("card settlements", e) }
+    return out
+}
+
 fun loadSupplierDues(ctx: Context): List<SupplierDue> {
     val out = mutableListOf<SupplierDue>()
     try {
@@ -10156,10 +10458,18 @@ fun loadSupplierDues(ctx: Context): List<SupplierDue> {
         db(ctx).readableDatabase.rawQuery("SELECT name, IFNULL(creditLimit,0), IFNULL(creditDays,0) FROM distributors", null).use { c ->
             while(c.moveToNext()) limits[(c.getString(0) ?: "").trim()] = c.getDouble(1) to c.getInt(2)
         }
+        val returnedBy = HashMap<String, Double>()
+        db(ctx).readableDatabase.rawQuery("SELECT IFNULL(distributor,''), IFNULL(total,0) FROM debit_notes", null).use { c ->
+            while(c.moveToNext()) {
+                val d = (c.getString(0) ?: "").trim()
+                if(d.isNotBlank()) returnedBy[d] = (returnedBy[d] ?: 0.0) + c.getDouble(1)
+            }
+        }
         for((d, total) in billed) {
             val lim = limits[d] ?: (0.0 to 0)
             val paid = (paidBy[d] ?: 0.0) + (unapplied[d] ?: 0.0)
-            out.add(SupplierDue(d, total, paid, unapplied[d] ?: 0.0, lim.first, lim.second, oldest[d] ?: 0L, count[d] ?: 0))
+            out.add(SupplierDue(d, total, paid, unapplied[d] ?: 0.0, lim.first, lim.second, oldest[d] ?: 0L,
+                count[d] ?: 0, returnedBy[d] ?: 0.0))
         }
     } catch(e: Exception) { noteLoadError("loadSupplierDues", e) }
     return out.sortedByDescending { it.outstanding }
@@ -12448,6 +12758,17 @@ class PenDb(ctx: Context) : android.database.sqlite.SQLiteOpenHelper(ctx, "penkh
                 mode TEXT DEFAULT 'NEFT', ref TEXT DEFAULT '', note TEXT DEFAULT '', kind TEXT DEFAULT 'CHALLAN')""")
             // ms is the day as a number. "dd-MMM-yyyy" compares alphabetically, not by date, so a
             // month asked for in that form returns the wrong days - and did, until PP-12.
+            // what a card or UPI day should have paid in, against what actually landed. Not to be
+            // confused with settlements, which records a lender paying a loan by UTR.
+            safeExec(db, """CREATE TABLE IF NOT EXISTS card_settlements(
+                day TEXT, mode TEXT, expected REAL DEFAULT 0, actual REAL DEFAULT 0,
+                note TEXT DEFAULT '', ms INTEGER DEFAULT 0, PRIMARY KEY(day, mode))""")
+            // a phone sent back to the distributor: a document, not just a stock adjustment
+            safeExec(db, """CREATE TABLE IF NOT EXISTS debit_notes(
+                id INTEGER PRIMARY KEY AUTOINCREMENT, no TEXT DEFAULT '', distributor TEXT DEFAULT '',
+                date TEXT DEFAULT '', ms INTEGER DEFAULT 0, model TEXT DEFAULT '', imei TEXT DEFAULT '',
+                qty INTEGER DEFAULT 0, taxable REAL DEFAULT 0, gst REAL DEFAULT 0, total REAL DEFAULT 0,
+                reason TEXT DEFAULT '')""")
             safeExec(db, """CREATE TABLE IF NOT EXISTS sales_day(day TEXT, brand TEXT, units REAL DEFAULT 0,
                 value REAL DEFAULT 0, cogs REAL DEFAULT 0, bills INTEGER DEFAULT 0,
                 ms INTEGER DEFAULT 0, PRIMARY KEY(day, brand))""")

@@ -1741,6 +1741,42 @@ def test_tally_ideas_landed_as_the_right_formulas():
     check("the shares add up to the whole", sum(parts), 10000.0)
 
 
+def test_returns_and_card_settlements():
+    """A phone returned to the distributor reduces what is owed, and a card day is checked
+    against what reached the bank."""
+    import os
+    root = os.path.dirname(os.path.abspath(__file__))
+    src = open(os.path.join(root, "app", "src", "main", "java", "com", "swamendu",
+                            "cckhata", "MainActivity.kt"), encoding="utf-8").read()
+
+    ok("a debit note has a table", "CREATE TABLE IF NOT EXISTS debit_notes" in src)
+    ok("and a writer that also takes the unit off the shelf",
+       "deductStock(ctx, items)" in src and "fun saveDebitNote" in src)
+    ok("the dues net the returns off", "val outstanding: Double get() = billed - paid - returned" in src)
+    ok("returns are read per distributor", "FROM debit_notes\", null).use" in src)
+    ok("a negative due is left visible, not clamped", "not a zero worth hiding" in src)
+
+    # the card table must not shadow the lender settlements table that already exists
+    ok("card settlements have their own table", "CREATE TABLE IF NOT EXISTS card_settlements" in src)
+    ok("and the lender settlements table is untouched",
+       'CREATE TABLE IF NOT EXISTS settlements(utr TEXT PRIMARY KEY' in src)
+    ok("the two are told apart in the code", "confused with settlements" in src)
+    ok("a day is read from the bills", "fun loadDayCardUpi" in src)
+    ok("and compared with what landed", "fun loadCardSettlements" in src)
+    ok("the screen shows the shortfall", "CrmTile(\"Short by\"" in src)
+
+    # mirrored: the outstanding arithmetic
+    def outstanding(billed, paid, returned): return billed - paid - returned
+    check("a return reduces the due", outstanding(100000, 40000, 25000), 35000)
+    check("a full return clears it", outstanding(50000, 0, 50000), 0)
+    check("an over-return shows as negative", outstanding(10000, 0, 15000), -5000)
+
+    # mirrored: the card gap
+    def gap(card, upi, card_in, upi_in): return (card + upi) - (card_in + upi_in)
+    check("a 1.2 per cent bank charge shows as a gap", gap(50000, 20000, 49400, 19760), 840)
+    check("a matched day has no gap", gap(10000, 5000, 10000, 5000), 0)
+
+
 def test_reset_rebuilds_the_bill_form():
     """A hand-written reset list drifts: nameLocked was never on it, so RESET left the buyer
     locked to a customer whose details it had just erased. This guards the shape of the fix,
@@ -2443,6 +2479,7 @@ def main():
                test_the_sales_day_table_is_asked_for_by_number_not_by_text,
                test_the_b2c_large_limit_follows_the_rule_in_force_that_month,
                test_tally_ideas_landed_as_the_right_formulas,
+               test_returns_and_card_settlements,
                test_table_13_adds_up,
                test_cash_limit_section_186,
                test_the_two_mandatory_gates,
