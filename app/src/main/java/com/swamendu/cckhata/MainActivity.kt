@@ -10699,11 +10699,17 @@ fun saveDebitNote(ctx: Context, d: DebitNote): Long = try {
     cv.put("no", d.no); cv.put("distributor", d.distributor); cv.put("date", d.date); cv.put("ms", d.ms)
     cv.put("model", d.model); cv.put("imei", d.imei); cv.put("qty", d.qty)
     cv.put("taxable", d.taxable); cv.put("gst", d.gst); cv.put("total", d.total); cv.put("reason", d.reason)
-    val id = w.insert("debit_notes", null, cv)
-    // the unit leaves the shelf, the same way a sale takes it
-    val items = listOf(InvItem(d.model, d.imei, "8517", d.qty.toDouble(), d.taxable, "pcs", 18.0))
-    deductStock(ctx, items)
-    id
+    // the document and the shelf move together: a return recorded without the unit leaving, or a
+    // unit gone with no document behind it, both leave the books wrong
+    w.beginTransaction()
+    try {
+        val id = w.insert("debit_notes", null, cv)
+        if(id <= 0) return -1L
+        val items = listOf(InvItem(d.model, d.imei, "8517", d.qty.toDouble(), d.taxable, "pcs", 18.0))
+        deductStock(ctx, items)
+        w.setTransactionSuccessful()
+        id
+    } finally { w.endTransaction() }
 } catch(e: Exception) { noteLoadError("debit note", e); -1L }
 
 fun loadDebitNotes(ctx: Context): List<DebitNote> {
@@ -11768,6 +11774,10 @@ fun saveTradeIn(ctx: Context, t: TradeIn): Long = try {
     cv.put("vendorId", t.vendorId); cv.put("vendorRate", t.vendorRate)
     cv.put("resaleMs", t.resaleMs); cv.put("resalePrice", t.resalePrice)
     cv.put("ms", ms)
+    // two rows: the trade-in and the phone on the shelf. If the second fails, the first must go
+    // with it - a purchase record with no phone in stock is worse than no purchase record.
+    w.beginTransaction()
+    try {
     w.insertWithOnConflict("trade_ins", null, cv, android.database.sqlite.SQLiteDatabase.CONFLICT_REPLACE)
 
     // the phone enters stock as second-hand: no input credit was claimed on it, and it is marked
@@ -11786,6 +11796,8 @@ fun saveTradeIn(ctx: Context, t: TradeIn): Long = try {
     scv.put("variant", "")
     scv.put("marginScheme", 1)
     w.insertWithOnConflict("stock", null, scv, android.database.sqlite.SQLiteDatabase.CONFLICT_REPLACE)
+    w.setTransactionSuccessful()
+    } finally { w.endTransaction() }
     ms
 } catch(e: Exception) { noteLoadError("trade-in", e); -1L }
 

@@ -75,7 +75,8 @@ PenKhata's memory phase and "PP-0.2" always means a port step.
 | PP-14 From Tally | PP-14 | Average cost for accessories, and expenses shared so a brand shows what it contributes | done — `b39` |
 | PP-15 Returns and settlements | PP-15 | A phone returned to the distributor, and a card day checked against the bank | done — `b40` |
 | PP-16 GSTR-2B | PP-16 | What the distributors declared, against the challans in the books | done — `b41` |
-| PP-17 Invoice serial | PP-17 | Past 3,573 bills in a day the serial repeated; it now refuses to bill | **current** |
+| PP-17 Invoice serial | PP-17 | Past 3,573 bills in a day the serial repeated; it now refuses to bill | done — `b42` |
+| PP-18.1 Atomic writes | PP-18.1 | A trade-in and a return each wrote two rows; now both or neither | **current** |
 | | PP-5.2 | A–Z jump strip, matrix money toggle and a due-by-age grid | pending |
 | PP-1 Platform | PP-1.1 | Edge-to-edge insets on every screen | pending |
 | | PP-1.2 | Predictive back | pending |

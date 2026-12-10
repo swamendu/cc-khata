@@ -1889,6 +1889,38 @@ def test_the_gstr2b_reconciliation():
     check("the unfiled challan is the credit at risk", sum(books[k][1] for k in onlybooks), 5400)
 
 
+def test_a_two_row_write_is_all_or_nothing():
+    """A trade-in writes the purchase and the phone; a return writes the document and the shelf.
+
+    Half of either leaves the books wrong in a way nobody notices until the stock does not add up.
+    """
+    import os, re
+    root = os.path.dirname(os.path.abspath(__file__))
+    src = open(os.path.join(root, "app", "src", "main", "java", "com", "swamendu",
+                            "cckhata", "MainActivity.kt"), encoding="utf-8").read()
+
+    def body(name):
+        i = src.index("fun " + name + "(")
+        j = src.find("\nfun ", i + 5)
+        return src[i:j if j > 0 else len(src)]
+
+    t = body("saveTradeIn")
+    ok("the trade-in opens a transaction", "w.beginTransaction()" in t)
+    ok("marks it successful only after both writes", t.index("setTransactionSuccessful") > t.index('insertWithOnConflict("stock"'))
+    ok("and closes it whatever happens", "finally { w.endTransaction() }" in t)
+
+    d = body("saveDebitNote")
+    ok("the return opens a transaction", "w.beginTransaction()" in d)
+    ok("the document and the shelf are inside it",
+       d.index("beginTransaction") < d.index('insert("debit_notes"') < d.index("deductStock") < d.index("setTransactionSuccessful"))
+    ok("and it closes in a finally", "finally { w.endTransaction() }" in d)
+
+    # saveGrnPayment writes once, so it needs no transaction - the earlier scan counted its
+    # insert and its update as two writes when they are alternatives
+    g = body("saveGrnPayment")
+    ok("a single-write payment is left alone", "beginTransaction" not in g)
+
+
 def test_reset_rebuilds_the_bill_form():
     """A hand-written reset list drifts: nameLocked was never on it, so RESET left the buyer
     locked to a customer whose details it had just erased. This guards the shape of the fix,
@@ -2593,6 +2625,7 @@ def main():
                test_tally_ideas_landed_as_the_right_formulas,
                test_returns_and_card_settlements,
                test_the_gstr2b_reconciliation,
+               test_a_two_row_write_is_all_or_nothing,
                test_table_13_adds_up,
                test_cash_limit_section_186,
                test_the_two_mandatory_gates,
