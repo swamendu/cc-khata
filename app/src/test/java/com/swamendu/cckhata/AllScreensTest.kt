@@ -235,6 +235,49 @@ class AllScreensTest {
         shot("s38-login") { LoginScreen(ctx.getSharedPreferences("penkhata_data", Context.MODE_PRIVATE), {}) }
     }
     @Test fun s39_onboarding() = shot("s39-onboarding") { OnboardingScreen({ _, _ -> }) }
+    @Test fun s41_settlements() {
+        val ctx = RuntimeEnvironment.getApplication()
+        // a day with card and UPI money in it, so the screen has something to compare
+        val cv = android.content.ContentValues()
+        cv.put("ms", System.currentTimeMillis()); cv.put("quote", 0)
+        cv.put("inv", "STRESS/26-27/00901")
+        cv.put("date", java.text.SimpleDateFormat("dd-MMM-yyyy", java.util.Locale.ENGLISH).format(java.util.Date()))
+        cv.put("buyer", "CARD CUSTOMER"); cv.put("total", 70000.0); cv.put("taxable", 59322.03)
+        cv.put("cgst", 5338.98); cv.put("sgst", 5338.98); cv.put("igst", 0.0); cv.put("tax", 10677.97)
+        cv.put("paid", 70000.0); cv.put("balance", 0.0); cv.put("card", 50000.0); cv.put("upi", 20000.0)
+        cv.put("cash", 0.0); cv.put("lines", "[]"); cv.put("cancelled", 0); cv.put("seller", "{}")
+        db(ctx).writableDatabase.insert("bills", null, cv)
+        shot("s41-settlements") { SettlementsScreen() }
+    }
+
+    @Test fun s42_gstr2b() {
+        val ctx = RuntimeEnvironment.getApplication()
+        // a challan in the books that the 2B does not have, and one that it does
+        fun grn(no: String, taxable: Double, gst: Double) {
+            val cv = android.content.ContentValues()
+            cv.put("no", no); cv.put("distributor", "ACME DISTRIBUTORS"); cv.put("brand", "REDMI")
+            cv.put("date", "05-Dec-2026"); cv.put("taxable", taxable); cv.put("gst", gst)
+            cv.put("total", taxable + gst); cv.put("reversal", "")
+            db(ctx).writableDatabase.insert("grn", null, cv)
+        }
+        grn("INV/26-27/042", 50000.0, 9000.0)
+        grn("INV/26-27/044", 30000.0, 5400.0)
+        saveGstr2b(ctx, listOf(
+            Gstr2bLine("21AABCU9603R1ZM", "ACME DISTRIBUTORS", "INV/26-27/042", "05-12-2026",
+                50000.0, 0.0, 4500.0, 4500.0, 0.0, 59000.0, 0L),
+            Gstr2bLine("21AABCU9603R1ZM", "ACME DISTRIBUTORS", "INV/26-27/099", "06-12-2026",
+                10000.0, 0.0, 900.0, 900.0, 0.0, 11800.0, 0L)
+        ))
+        shot("s42-gstr2b") { Gstr2bScreen() }
+    }
+
+    @Test fun s43_margin_with_expenses() {
+        val ctx = RuntimeEnvironment.getApplication()
+        saveExpense(ctx, "Shop rent", 25000.0)
+        saveExpense(ctx, "Salary", 18000.0)
+        shot("s43-margin-expenses") { MarginScreen() }
+    }
+
     @Test fun s40_bill_sheet() {
         val ctx = RuntimeEnvironment.getApplication()
         val ms = db(ctx).readableDatabase.rawQuery("SELECT ms FROM bills ORDER BY ms DESC LIMIT 1", null).use {
