@@ -1777,6 +1777,51 @@ def test_returns_and_card_settlements():
     check("a matched day has no gap", gap(10000, 5000, 10000, 5000), 0)
 
 
+def test_the_gstr2b_reconciliation():
+    """2B against the books: the point is to catch credit the supplier never filed."""
+    import os
+    root = os.path.dirname(os.path.abspath(__file__))
+    src = open(os.path.join(root, "app", "src", "main", "java", "com", "swamendu",
+                            "cckhata", "MainActivity.kt"), encoding="utf-8").read()
+
+    ok("the 2B has its own table", "CREATE TABLE IF NOT EXISTS gstr2b" in src)
+    ok("one invoice per gstin and number", "UNIQUE INDEX IF NOT EXISTS idx_gstr2b_key" in src)
+    ok("the parser looks for the gstin column rather than assuming a layout",
+       "row.any { it.contains(\"gstin\", true) }" in src)
+    ok("a file with no gstin column yields nothing", "if(cGstin < 0 || cInv < 0 || cTaxable < 0) return emptyList()" in src)
+    ok("invoice numbers are normalised before comparing", "fun normaliseInvNo" in src)
+    ok("the match walks by index, not by value",
+       "for(i in books.indices)" in src)
+    ok("credit at risk is a named figure", "val itcAtRisk: Double get()" in src)
+    ok("reversed challans are left out of the books side", "IFNULL(reversal,'') = ''" in src)
+    ok("the screen names the risk in words", "the supplier has not declared them" in src)
+
+    # mirrored: invoice-number normalisation
+    import re
+    def norm(raw):
+        # leading zeros stripped run by run, before the separators go
+        up = raw.upper()
+        if not up.strip(): return ""
+        out = re.sub(r'\d+', lambda m: str(int(m.group(0))), up)
+        return re.sub(r'[^A-Za-z0-9]', '', out)
+    check("punctuation does not matter", norm("INV/26-27/042"), norm("inv-2627-42"))
+    check("leading zeros do not matter", norm("042"), norm("42"))
+    ok("different invoices stay different", norm("INV/26-27/042") != norm("INV/26-27/043"))
+
+    # mirrored: the four buckets
+    books = {"INV1": (50000, 9000), "INV2": (20000, 3600), "INV3": (30000, 5400)}
+    twob = {"INV1": (50000, 9000), "INV2": (18000, 3240), "INV9": (10000, 1800)}
+    matched = [k for k in twob if k in books and abs(twob[k][0]-books[k][0]) <= 1 and abs(twob[k][1]-books[k][1]) <= 1]
+    differs = [k for k in twob if k in books and k not in matched]
+    only2b = [k for k in twob if k not in books]
+    onlybooks = [k for k in books if k not in twob]
+    check("one matched", len(matched), 1)
+    check("one differs", len(differs), 1)
+    check("one only in the 2B", len(only2b), 1)
+    check("one only in the books", len(onlybooks), 1)
+    check("the unfiled challan is the credit at risk", sum(books[k][1] for k in onlybooks), 5400)
+
+
 def test_reset_rebuilds_the_bill_form():
     """A hand-written reset list drifts: nameLocked was never on it, so RESET left the buyer
     locked to a customer whose details it had just erased. This guards the shape of the fix,
@@ -2480,6 +2525,7 @@ def main():
                test_the_b2c_large_limit_follows_the_rule_in_force_that_month,
                test_tally_ideas_landed_as_the_right_formulas,
                test_returns_and_card_settlements,
+               test_the_gstr2b_reconciliation,
                test_table_13_adds_up,
                test_cash_limit_section_186,
                test_the_two_mandatory_gates,

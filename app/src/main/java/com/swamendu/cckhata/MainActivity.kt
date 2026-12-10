@@ -1631,6 +1631,7 @@ class MainActivity : FragmentActivity() {
         const val RC_GSTR1 = 4212
         const val RC_MERGE = 4213
         const val RC_HSN = 4214
+        const val RC_GSTR2B = 4215
         const val RC_XLSX_REPORT = 4209
         const val RC_BILLS_XLSX = 4210
         val pickers = mutableMapOf<Int, (android.net.Uri?) -> Unit>()
@@ -2140,6 +2141,7 @@ fun MainAppScreen() {
         "history" -> BillsScreen()
         "customers" -> CrmScreen()
         "tradeins" -> TradeInsScreen()
+        "gstr2b" -> Gstr2bScreen()
         "settlements" -> SettlementsScreen()
         "about" -> AboutScreen(onBack = { currentScreen = "settings" }, onOpenDev = { currentScreen = "dev" })
         "dev" -> DevOptionsScreen(onBack = { currentScreen = "about" })
@@ -2180,6 +2182,7 @@ fun MainAppScreen() {
                     "pricelist" to "Price list",
                     "gst" to "GST returns",
                     "settings" to "Settings",
+                    "gstr2b" to "GSTR-2B",
                     "settlements" to "Settlements",
                     "about" to "About"
                 ).forEach { (id, label) ->
@@ -9084,6 +9087,147 @@ fun DevOptionsScreen(onBack: () -> Unit) {
 }
 
 @Composable
+fun Gstr2bScreen() {
+    val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var reload by remember { mutableStateOf(0) }
+    var fileName by remember { mutableStateOf("") }
+    var msg by remember { mutableStateOf("") }
+    var showAll by remember { mutableStateOf(false) }
+
+    val lines by produceState(initialValue = emptyList<Gstr2bLine>(), reload) {
+        value = withContext(Dispatchers.IO) { loadGstr2b(ctx) }
+    }
+    val match by produceState(initialValue = Gstr2bMatch(emptyList()), reload) {
+        value = withContext(Dispatchers.IO) { matchGstr2b(ctx) }
+    }
+
+    LazyColumn(Modifier.padding(14.dp)) {
+        item {
+            Text("GSTR-2B", fontSize = 24.sp, fontWeight = FontWeight.Bold)
+            Text("What your distributors declared, against the challans in your books. A purchase you " +
+                 "hold an invoice for but the supplier never filed is credit that can be reversed - " +
+                 "it is listed below as at risk.",
+                fontSize = 10.sp, color = Color.Gray)
+            if(msg.isNotBlank()) Text(msg, fontSize = 10.sp, color = Color(0xFF2E7D32),
+                modifier = Modifier.padding(top = 3.dp))
+            OutlinedButton(onClick = {
+                val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+                    addCategory(Intent.CATEGORY_OPENABLE)
+                    type = "*/*"
+                    putExtra(Intent.EXTRA_MIME_TYPES, arrayOf(
+                        "text/csv", "text/comma-separated-values", "application/csv",
+                        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"))
+                }
+                launchPicker(ctx, intent, MainActivity.RC_GSTR2B) { uri ->
+                    if(uri == null) return@launchPicker
+                    scope.launch {
+                        fileName = uri.lastPathSegment ?: "file"
+                        val parsed = withContext(Dispatchers.IO) {
+                            try {
+                                val name = (uri.lastPathSegment ?: "").lowercase()
+                                val mime = try { ctx.contentResolver.getType(uri) ?: "" } catch(e: Exception) { "" }
+                                val rows = if(mime.contains("spreadsheet") || name.endsWith(".xlsx"))
+                                    readXlsxRows(ctx, uri)
+                                else {
+                                    val text = ctx.contentResolver.openInputStream(uri)?.use {
+                                        it.bufferedReader().readText() } ?: ""
+                                    parseCsv(text)
+                                }
+                                parseGstr2bTable(rows)
+                            } catch(e: Exception) { emptyList<Gstr2bLine>() }
+                        }
+                        if(parsed.isEmpty()) {
+                            msg = "No invoices found in that file. A 2B needs a GSTIN column, an invoice number and a taxable value."
+                        } else {
+                            val n = withContext(Dispatchers.IO) { saveGstr2b(ctx, parsed) }
+                            msg = if(n < 0) "The file could not be saved." else n.toString() + " invoice(s) read from " + fileName
+                            reload++
+                        }
+                    }
+                }
+            }, modifier = Modifier.fillMaxWidth().padding(top = 8.dp)) {
+                Text("IMPORT A GSTR-2B (CSV or XLSX)", fontSize = 10.sp)
+            }
+
+            if(lines.isNotEmpty()) {
+                Row(Modifier.fillMaxWidth().padding(top = 8.dp)) {
+                    CrmTile("In the 2B", match.rows.count { it.in2b }.toString(), Color(0xFF1A1A1A), Modifier.weight(1f))
+                    Spacer(Modifier.width(6.dp))
+                    CrmTile("Matched", match.matched.size.toString(), Color(0xFF2E7D32), Modifier.weight(1f))
+                }
+                Row(Modifier.fillMaxWidth().padding(top = 6.dp)) {
+                    CrmTile("ITC at risk", "\u20b9" + inr(match.itcAtRisk),
+                        if(match.itcAtRisk > 0.5) Color.Red else Color(0xFF2E7D32), Modifier.weight(1f))
+                    Spacer(Modifier.width(6.dp))
+                    CrmTile("Not in your books", match.onlyIn2b.size.toString(), Color(0xFFB26A00), Modifier.weight(1f))
+                }
+            }
+        }
+
+        if(lines.isEmpty()) item {
+            Text("No 2B imported yet. Download it from the GST portal, or ask your CA for the sheet, " +
+                 "and import it here.", fontSize = 12.sp, color = Color.Gray, modifier = Modifier.padding(top = 12.dp))
+        }
+
+        if(match.onlyInBooks.isNotEmpty()) item {
+            Text("AT RISK \u00b7 in your books, not in the 2B", fontSize = 12.sp, fontWeight = FontWeight.Bold,
+                color = Color.Red, modifier = Modifier.padding(top = 12.dp))
+            Text("You hold these invoices; the supplier has not declared them. The credit can be reversed.",
+                fontSize = 9.sp, color = Color.Gray)
+        }
+        items(match.onlyInBooks) { r ->
+            Column(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
+                Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween) {
+                    Text(r.invNo + "  \u00b7  " + r.supplier, fontSize = 11.sp, maxLines = 1, modifier = Modifier.weight(1f))
+                    Text("\u20b9" + inr(r.taxBooks), fontSize = 11.sp, fontWeight = FontWeight.Bold, color = Color.Red)
+                }
+                Text("taxable \u20b9" + inr(r.taxableBooks), fontSize = 9.sp, color = Color.Gray)
+            }
+        }
+
+        if(match.differs.isNotEmpty()) item {
+            Text("AMOUNTS DO NOT AGREE", fontSize = 12.sp, fontWeight = FontWeight.Bold,
+                color = Color(0xFFB26A00), modifier = Modifier.padding(top = 12.dp))
+        }
+        items(match.differs) { r ->
+            Column(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
+                Text(r.invNo + "  \u00b7  " + r.supplier, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                Text("2B: taxable \u20b9" + inr(r.taxable2b) + ", tax \u20b9" + inr(r.tax2b) +
+                     "   \u00b7   books: taxable \u20b9" + inr(r.taxableBooks) + ", tax \u20b9" + inr(r.taxBooks),
+                    fontSize = 9.sp, color = Color.Gray)
+            }
+        }
+
+        if(match.onlyIn2b.isNotEmpty()) item {
+            Text("IN THE 2B, NOT IN YOUR BOOKS", fontSize = 12.sp, fontWeight = FontWeight.Bold,
+                color = Color(0xFFB26A00), modifier = Modifier.padding(top = 12.dp))
+            Text("A purchase the supplier declared that you have not recorded - either a challan is missing " +
+                 "or it belongs to another shop.", fontSize = 9.sp, color = Color.Gray)
+        }
+        items(match.onlyIn2b) { r ->
+            Row(Modifier.fillMaxWidth().padding(vertical = 3.dp), Arrangement.SpaceBetween) {
+                Text(r.invNo + "  \u00b7  " + r.supplier, fontSize = 11.sp, maxLines = 1, modifier = Modifier.weight(1f))
+                Text("\u20b9" + inr(r.taxable2b), fontSize = 11.sp, color = Color(0xFFB26A00))
+            }
+        }
+
+        if(match.matched.isNotEmpty()) item {
+            TextButton(onClick = { showAll = !showAll }, contentPadding = PaddingValues(0.dp)) {
+                Text((if(showAll) "HIDE " else "SHOW ") + match.matched.size + " MATCHED", fontSize = 10.sp)
+            }
+        }
+        if(showAll) items(match.matched) { r ->
+            Row(Modifier.fillMaxWidth().padding(vertical = 3.dp), Arrangement.SpaceBetween) {
+                Text(r.invNo + "  \u00b7  " + r.supplier, fontSize = 10.sp, maxLines = 1, modifier = Modifier.weight(1f))
+                Text("\u20b9" + inr(r.taxable2b), fontSize = 10.sp, color = Color(0xFF2E7D32))
+            }
+        }
+        item { Spacer(Modifier.height(40.dp)) }
+    }
+}
+
+@Composable
 fun SettlementsScreen() {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -10345,6 +10489,174 @@ data class SupplierDue(val distributor: String, val billed: Double, val paid: Do
 }
 
 // What the shop owes each distributor, from the challans it has received and the money it has sent.
+// ---------------------------------------------------------------- GSTR-2B
+// An invoice number is written a dozen ways: INV/26-27/042, inv-2627-42, 042. Two documents refer
+// to the same invoice if what is left after stripping the punctuation and the leading zeros is the
+// same. Anything cleverer would start matching different invoices to each other.
+fun normaliseInvNo(raw: String): String {
+    val up = raw.uppercase(Locale.ENGLISH)
+    if(up.isBlank()) return ""
+    // leading zeros are stripped run by run, before the separators go. Doing it the other way
+    // round glues 26/27/042 into one number, so 26/27/42 and 2627/42 stop matching each other.
+    val out = StringBuilder()
+    var i = 0
+    while(i < up.length) {
+        if(up[i].isDigit()) {
+            var j = i
+            while(j < up.length && up[j].isDigit()) j++
+            out.append(up.substring(i, j).trimStart('0').ifBlank { "0" })
+            i = j
+        } else { out.append(up[i]); i++ }
+    }
+    return out.filter { it.isLetterOrDigit() }.toString()
+}
+
+data class Gstr2bLine(val gstin: String, val supplier: String, val invNo: String, val invDate: String,
+                      val taxable: Double, val igst: Double, val cgst: Double, val sgst: Double,
+                      val cess: Double, val total: Double, val ms: Long) {
+    val tax: Double get() = igst + cgst + sgst + cess
+}
+
+// Reads a 2B export without insisting on one layout: the portal's own download and a sheet a CA
+// has reworked rarely share column headings, so the headings are searched rather than assumed.
+fun parseGstr2bTable(table: List<List<String>>): List<Gstr2bLine> {
+    if(table.isEmpty()) return emptyList()
+    val headerAt = table.indexOfFirst { row -> row.any { it.contains("gstin", true) } }
+    if(headerAt < 0) return emptyList()
+    val head = table[headerAt].map { it.trim().lowercase(Locale.ENGLISH) }
+    fun col(vararg names: String): Int =
+        head.indexOfFirst { h -> names.any { n -> h.contains(n) } }
+    val cGstin = col("gstin")
+    val cName = col("trade/legal name", "legal name", "trade name", "supplier")
+    val cInv = col("invoice number", "invoice no", "invoice num", "inv no", "document number")
+    val cDate = col("invoice date", "document date", "inv date")
+    val cTaxable = col("taxable value", "taxable")
+    val cIgst = col("integrated tax", "igst")
+    val cCgst = col("central tax", "cgst")
+    val cSgst = col("state tax", "sgst")
+    val cCess = col("cess")
+    val cTotal = col("invoice value", "invoice total", "total")
+    if(cGstin < 0 || cInv < 0 || cTaxable < 0) return emptyList()
+    fun cell(row: List<String>, at: Int): String = if(at >= 0 && at < row.size) row[at].trim() else ""
+    fun num(row: List<String>, at: Int): Double =
+        cell(row, at).replace(",", "").replace("\u20b9", "").filter { it.isDigit() || it == '.' || it == '-' }
+            .toDoubleOrNull() ?: 0.0
+    val out = mutableListOf<Gstr2bLine>()
+    for(row in table.drop(headerAt + 1)) {
+        val gstin = cell(row, cGstin).uppercase(Locale.ENGLISH)
+        val inv = cell(row, cInv)
+        if(gstin.length < 15 || inv.isBlank()) continue
+        val dateText = cell(row, cDate)
+        out.add(Gstr2bLine(gstin, cell(row, cName), inv, dateText, num(row, cTaxable),
+            num(row, cIgst), num(row, cCgst), num(row, cSgst), num(row, cCess), num(row, cTotal),
+            parseAnyDate(dateText)))
+    }
+    return out
+}
+
+fun parseAnyDate(text: String): Long {
+    val t = text.trim().take(10)
+    if(t.isBlank()) return 0L
+    for(pat in arrayOf("dd-MM-yyyy", "dd/MM/yyyy", "yyyy-MM-dd", "dd-MMM-yyyy", "dd-MMM-yy")) {
+        try {
+            val f = SimpleDateFormat(pat, Locale.ENGLISH); f.isLenient = false
+            val d = f.parse(t) ?: continue
+            return d.time
+        } catch(e: Exception) { }
+    }
+    return 0L
+}
+
+fun saveGstr2b(ctx: Context, lines: List<Gstr2bLine>): Int = try {
+    val w = db(ctx).writableDatabase
+    var n = 0
+    w.beginTransaction()
+    try {
+        val now = System.currentTimeMillis()
+        for(l in lines) {
+            val cv = android.content.ContentValues()
+            cv.put("gstin", l.gstin); cv.put("supplier", l.supplier); cv.put("invNo", l.invNo)
+            cv.put("invDate", l.invDate); cv.put("taxable", l.taxable); cv.put("igst", l.igst)
+            cv.put("cgst", l.cgst); cv.put("sgst", l.sgst); cv.put("cess", l.cess)
+            cv.put("total", l.total); cv.put("ms", l.ms); cv.put("importMs", now)
+            if(w.insertWithOnConflict("gstr2b", null, cv,
+                    android.database.sqlite.SQLiteDatabase.CONFLICT_REPLACE) > 0) n++
+        }
+        w.setTransactionSuccessful()
+    } finally { w.endTransaction() }
+    n
+} catch(e: Exception) { noteLoadError("gstr2b import", e); -1 }
+
+fun loadGstr2b(ctx: Context): List<Gstr2bLine> {
+    val out = mutableListOf<Gstr2bLine>()
+    try {
+        db(ctx).readableDatabase.rawQuery(
+            "SELECT IFNULL(gstin,''),IFNULL(supplier,''),IFNULL(invNo,''),IFNULL(invDate,''),IFNULL(taxable,0)," +
+            "IFNULL(igst,0),IFNULL(cgst,0),IFNULL(sgst,0),IFNULL(cess,0),IFNULL(total,0),IFNULL(ms,0) " +
+            "FROM gstr2b ORDER BY ms DESC", null).use { c ->
+            while(c.moveToNext()) out.add(Gstr2bLine(c.getString(0) ?: "", c.getString(1) ?: "",
+                c.getString(2) ?: "", c.getString(3) ?: "", c.getDouble(4), c.getDouble(5),
+                c.getDouble(6), c.getDouble(7), c.getDouble(8), c.getDouble(9), c.getLong(10)))
+        }
+    } catch(e: Exception) { noteLoadError("gstr2b", e) }
+    return out
+}
+
+// One line of the comparison: what the 2B says, what the books say, and whether they agree.
+data class MatchRow(val invNo: String, val supplier: String, val in2b: Boolean, val inBooks: Boolean,
+                    val taxable2b: Double, val taxableBooks: Double, val tax2b: Double, val taxBooks: Double) {
+    val differs: Boolean get() = in2b && inBooks && (Math.abs(taxable2b - taxableBooks) > 1.0 || Math.abs(tax2b - taxBooks) > 1.0)
+    val onlyIn2b: Boolean get() = in2b && !inBooks
+    val onlyInBooks: Boolean get() = inBooks && !in2b
+    val itcAtRisk: Double get() = if(onlyInBooks) taxBooks else 0.0
+}
+
+data class Gstr2bMatch(val rows: List<MatchRow>) {
+    val matched get() = rows.filter { it.in2b && it.inBooks && !it.differs }
+    val differs get() = rows.filter { it.differs }
+    val onlyIn2b get() = rows.filter { it.onlyIn2b }
+    val onlyInBooks get() = rows.filter { it.onlyInBooks }
+    val itcAtRisk get() = onlyInBooks.sumOf { it.taxBooks }
+    val itcDeclared get() = rows.sumOf { it.tax2b }
+}
+
+fun matchGstr2b(ctx: Context): Gstr2bMatch {
+    val twoB = loadGstr2b(ctx)
+    val books = mutableListOf<MatchRow>()
+    try {
+        db(ctx).readableDatabase.rawQuery(
+            "SELECT IFNULL(no,''), IFNULL(distributor,''), IFNULL(taxable,0), IFNULL(gst,0) FROM grn " +
+            "WHERE IFNULL(reversal,'') = ''", null).use { c ->
+            while(c.moveToNext()) {
+                books.add(MatchRow(c.getString(0) ?: "", c.getString(1) ?: "", false, true,
+                    0.0, c.getDouble(2), 0.0, c.getDouble(3)))
+            }
+        }
+    } catch(e: Exception) { noteLoadError("gstr2b books", e) }
+
+    val rows = mutableListOf<MatchRow>()
+    val usedBooks = HashSet<Int>()
+    for(l in twoB) {
+        val key = normaliseInvNo(l.invNo)
+        // by index: indexOf on a data class answers with the first equal row, which would let two
+        // invoices that look alike consume the same challan twice
+        var at = -1
+        for(i in books.indices) {
+            if(!usedBooks.contains(i) && normaliseInvNo(books[i].invNo) == key) { at = i; break }
+        }
+        if(at >= 0) {
+            usedBooks.add(at)
+            val b = books[at]
+            rows.add(MatchRow(l.invNo, if(l.supplier.isNotBlank()) l.supplier else b.supplier, true, true,
+                l.taxable, b.taxableBooks, l.tax, b.taxBooks))
+        } else {
+            rows.add(MatchRow(l.invNo, l.supplier, true, false, l.taxable, 0.0, l.tax, 0.0))
+        }
+    }
+    books.forEachIndexed { i, b -> if(!usedBooks.contains(i)) rows.add(b) }
+    return Gstr2bMatch(rows)
+}
+
 // ---------------------------------------------------------------- returns and settlements
 // A phone sent back to the distributor is a document, not a quiet stock adjustment: it reduces
 // what the shop owes and it has to exist for the GST return.
@@ -12758,6 +13070,15 @@ class PenDb(ctx: Context) : android.database.sqlite.SQLiteOpenHelper(ctx, "penkh
                 mode TEXT DEFAULT 'NEFT', ref TEXT DEFAULT '', note TEXT DEFAULT '', kind TEXT DEFAULT 'CHALLAN')""")
             // ms is the day as a number. "dd-MMM-yyyy" compares alphabetically, not by date, so a
             // month asked for in that form returns the wrong days - and did, until PP-12.
+            // the supplier's side of a purchase: what GSTR-2B says the distributor declared.
+            // Matched against the challans in this app, so a purchase the supplier never filed -
+            // and whose credit would be reversed - shows up before the notice does.
+            safeExec(db, """CREATE TABLE IF NOT EXISTS gstr2b(
+                id INTEGER PRIMARY KEY AUTOINCREMENT, gstin TEXT DEFAULT '', supplier TEXT DEFAULT '',
+                invNo TEXT DEFAULT '', invDate TEXT DEFAULT '', taxable REAL DEFAULT 0,
+                igst REAL DEFAULT 0, cgst REAL DEFAULT 0, sgst REAL DEFAULT 0, cess REAL DEFAULT 0,
+                total REAL DEFAULT 0, ms INTEGER DEFAULT 0, importMs INTEGER DEFAULT 0)""")
+            safeExec(db, "CREATE UNIQUE INDEX IF NOT EXISTS idx_gstr2b_key ON gstr2b(gstin, invNo)")
             // what a card or UPI day should have paid in, against what actually landed. Not to be
             // confused with settlements, which records a lender paying a loan by UTR.
             safeExec(db, """CREATE TABLE IF NOT EXISTS card_settlements(
