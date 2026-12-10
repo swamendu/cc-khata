@@ -3359,6 +3359,14 @@ fun MarginScreen() {
         marginLoaded = true
     }
 
+    // the month's shop expenses, so each brand can show what it contributes after its share
+    val monthExpenses by produceState(initialValue = 0.0, monthStart) {
+        value = withContext(Dispatchers.IO) {
+            try { loadExpenses(ctx).filter { it.ms >= monthStart && it.ms < monthEnd }.sumOf { it.amount } }
+            catch(e: Exception) { 0.0 }
+        }
+    }
+
     if(openBill != null) BillSheet(openBill!!, onClose = { openBill = null }, onChanged = { })
 
     Column(Modifier.padding(14.dp).verticalScroll(rememberScrollState())) {
@@ -3455,6 +3463,10 @@ fun MarginScreen() {
 
         Text("BY BRAND", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = Color(0xFF465046), modifier = Modifier.padding(top = 12.dp))
         // a brand opens its bills, so the number can be checked against the paper
+        if(monthExpenses > 0.5) Text("Expenses for the month \u20b9" + inr(monthExpenses) +
+            " are shared across the brands below by what each sold. Rent is not caused by a brand, " +
+            "so read this as a fair share, not a cost.",
+            fontSize = 9.sp, color = Color.Gray, modifier = Modifier.padding(bottom = 4.dp))
         report.lines.forEach { l ->
             val open = openBrand == l.brand
             Column(Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
@@ -3471,6 +3483,16 @@ fun MarginScreen() {
                     Text("margin \u20b9" + inr(l.net) + (if(l.sales > 0) "  (" + String.format("%.1f", l.net * 100.0 / l.sales) + "%)" else ""),
                         fontSize = 11.sp, fontWeight = FontWeight.Bold, color = if(l.net < 0) Color.Red else Color(0xFF2E7D32))
                     Text("gross \u20b9" + inr(l.gross), fontSize = 11.sp, color = Color.Gray)
+                }
+                if(monthExpenses > 0.5) {
+                    val share = expenseShare(monthExpenses, l.sales, report.sales)
+                    val contributes = l.net - share
+                    Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween) {
+                        Text("expenses \u2212\u20b9" + inr(share), fontSize = 10.sp, color = Color.Gray)
+                        Text("contributes \u20b9" + inr(contributes),
+                            fontSize = 11.sp, fontWeight = FontWeight.Bold,
+                            color = if(contributes < 0) Color.Red else Color(0xFF1565C0))
+                    }
                 }
                 if(open) {
                     Spacer(Modifier.height(4.dp))
@@ -12675,11 +12697,26 @@ fun findCustomerByPhone(list: List<BuyerInfo>, phone: String): BuyerInfo? {
     if(q.length < 10) return null
     return list.firstOrNull { it.phone.trim() == q }
 }
+// A handset is costed at what that handset cost - specific identification, which is more exact
+// than any averaging and is the reason a serial is worth typing. An accessory has no serial, so
+// a shop holding five screen guards bought at 30 and five later at 45 needs one number for the
+// one it just sold: the weighted average of what is actually on the shelf.
 fun stockCostFor(list: List<StockEntry>, item: InvItem): Double {
-    list.firstOrNull { it.imeiList().contains(item.serial) }?.let { return it.cost }
-    list.firstOrNull { it.model.isNotBlank() && item.desc.lowercase().contains(it.model.lowercase()) }?.let { return it.cost }
-    return 0.0
+    if(item.serial.isNotBlank()) {
+        list.firstOrNull { it.imeiList().contains(item.serial) }?.let { return it.cost }
+    }
+    val matching = list.filter { it.qty > 0 && it.model.isNotBlank() &&
+        item.desc.lowercase().contains(it.model.lowercase()) }
+    if(matching.isEmpty()) return 0.0
+    val qty = matching.sumOf { it.qty }
+    if(qty <= 0) return matching.first().cost
+    return matching.sumOf { it.cost * it.qty } / qty
 }
+
+// Shop expenses shared across brands by what each sold. A convention, and labelled as one:
+// rent is not caused by a brand, but a brand that sold nothing should not absorb any of it.
+fun expenseShare(totalExpense: Double, brandSales: Double, allSales: Double): Double =
+    if(allSales <= 0.0 || totalExpense <= 0.0) 0.0 else totalExpense * (brandSales / allSales)
 // Takes sold quantities out of stock. Unknown items are left alone rather than guessed at.
 // Removes exactly what the bill carries and returns how many lines it could not match.
 // The old version matched the model name inside the description and, when nothing matched,

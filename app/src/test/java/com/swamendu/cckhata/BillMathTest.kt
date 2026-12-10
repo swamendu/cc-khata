@@ -111,4 +111,43 @@ class BillMathTest {
             near("rows reconcile at $rate", c.taxable + c.totalTax + c.roundOff, c.grand + c.exchange)
         }
     }
+
+    @Test
+    fun aHandsetIsCostedAtItsOwnPriceAndAnAccessoryAtTheAverage() {
+        val stock = listOf(
+            StockEntry(1L, "GALAXY S25", "356289265726685", "8517", 92000.0, 129999.0, 1,
+                "DIST", "01-Apr-2026", "SAMSUNG", "mobile", "12/256"),
+            StockEntry(2L, "SCREEN GUARD", "", "7007", 30.0, 199.0, 5,
+                "DIST", "01-Apr-2026", "LOCAL", "accessories", ""),
+            StockEntry(3L, "SCREEN GUARD", "", "7007", 45.0, 249.0, 5,
+                "DIST", "01-Apr-2026", "LOCAL", "accessories", "")
+        )
+        // a handset: exactly what that handset cost, not an average of anything
+        val phone = InvItem("GALAXY S25 12/256", "356289265726685", "8517", 1.0, 129999.0, "pcs", 18.0)
+        assertEquals("the handset costs what it cost", 92000.0, stockCostFor(stock, phone), 0.01)
+
+        // an accessory: five at 30 and five at 45 is 37.50 a piece
+        val guard = InvItem("SCREEN GUARD", "", "7007", 1.0, 199.0, "pcs", 18.0)
+        assertEquals("the accessory costs the weighted average", 37.5, stockCostFor(stock, guard), 0.01)
+
+        // and something never received costs nothing, rather than guessing
+        val unknown = InvItem("MYSTERY CASE", "", "3926", 1.0, 500.0, "pcs", 18.0)
+        assertEquals("an unknown item has no cost", 0.0, stockCostFor(stock, unknown), 0.01)
+    }
+
+    @Test
+    fun expensesAreSharedByWhatEachBrandSold() {
+        // 10,000 of rent across a month that sold 60,000
+        assertEquals("a brand that sold 30,000 carries half", 5000.0,
+            expenseShare(10000.0, 30000.0, 60000.0), 0.01)
+        assertEquals("a brand that sold nothing carries nothing", 0.0,
+            expenseShare(10000.0, 0.0, 60000.0), 0.01)
+        assertEquals("no sales means no allocation", 0.0,
+            expenseShare(10000.0, 100.0, 0.0), 0.01)
+        assertEquals("no expenses means nothing to share", 0.0,
+            expenseShare(0.0, 30000.0, 60000.0), 0.01)
+        // the shares must add up to the whole, or a month of expenses goes missing
+        val shares = listOf(30000.0, 20000.0, 10000.0).map { expenseShare(10000.0, it, 60000.0) }
+        assertEquals("every rupee is allocated", 10000.0, shares.sum(), 0.01)
+    }
 }

@@ -1704,6 +1704,43 @@ def test_the_b2c_large_limit_follows_the_rule_in_force_that_month():
     ok("the boundary is 1 August 2024", changed == datetime.datetime(2024, 8, 1))
 
 
+def test_tally_ideas_landed_as_the_right_formulas():
+    """Two things borrowed from Tally: average cost for accessories, expenses shared by sales."""
+    import os
+    root = os.path.dirname(os.path.abspath(__file__))
+    src = open(os.path.join(root, "app", "src", "main", "java", "com", "swamendu",
+                            "cckhata", "MainActivity.kt"), encoding="utf-8").read()
+
+    ok("a serialised unit is still costed at its own price",
+       "if(item.serial.isNotBlank())" in src)
+    ok("an accessory is costed at the weighted average",
+       "matching.sumOf { it.cost * it.qty } / qty" in src)
+    ok("only units actually on the shelf are averaged", "it.qty > 0 && it.model.isNotBlank()" in src)
+    ok("there is an expense-share function", "fun expenseShare(" in src)
+    ok("the margin screen allocates the month's expenses",
+       "expenseShare(monthExpenses, l.sales, report.sales)" in src)
+    ok("and says the sharing is a convention",
+       "read this as a fair share, not a cost" in src)
+
+    # mirrored: weighted average
+    def avg(rows):
+        q = sum(r[1] for r in rows if r[1] > 0)
+        if not rows or q <= 0: return 0.0
+        return sum(r[0] * r[1] for r in rows if r[1] > 0) / q
+    check("five at 30 and five at 45 is 37.50", avg([(30.0, 5), (45.0, 5)]), 37.5)
+    check("one row is just its own cost", avg([(92000.0, 1)]), 92000.0)
+    check("nothing on the shelf has no cost", avg([]), 0.0)
+    check("sold-out rows are not averaged in", avg([(30.0, 0), (45.0, 5)]), 45.0)
+
+    # mirrored: expense share
+    def share(total, brand, all_sales):
+        return 0.0 if all_sales <= 0 or total <= 0 else total * (brand / all_sales)
+    check("half the sales carries half the rent", share(10000, 30000, 60000), 5000.0)
+    check("no sales carries nothing", share(10000, 0, 60000), 0.0)
+    parts = [share(10000, v, 60000) for v in (30000, 20000, 10000)]
+    check("the shares add up to the whole", sum(parts), 10000.0)
+
+
 def test_reset_rebuilds_the_bill_form():
     """A hand-written reset list drifts: nameLocked was never on it, so RESET left the buyer
     locked to a customer whose details it had just erased. This guards the shape of the fix,
@@ -2405,6 +2442,7 @@ def main():
                test_a_failed_write_is_never_a_silent_success,
                test_the_sales_day_table_is_asked_for_by_number_not_by_text,
                test_the_b2c_large_limit_follows_the_rule_in_force_that_month,
+               test_tally_ideas_landed_as_the_right_formulas,
                test_table_13_adds_up,
                test_cash_limit_section_186,
                test_the_two_mandatory_gates,
