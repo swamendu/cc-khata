@@ -74,7 +74,8 @@ PenKhata's memory phase and "PP-0.2" always means a port step.
 | PP-13 B2C large | PP-13 | The threshold was 2.5 lakh; the rule has said 1 lakh since August 2024 | done — `b38` |
 | PP-14 From Tally | PP-14 | Average cost for accessories, and expenses shared so a brand shows what it contributes | done — `b39` |
 | PP-15 Returns and settlements | PP-15 | A phone returned to the distributor, and a card day checked against the bank | done — `b40` |
-| PP-16 GSTR-2B | PP-16 | What the distributors declared, against the challans in the books | **current** |
+| PP-16 GSTR-2B | PP-16 | What the distributors declared, against the challans in the books | done — `b41` |
+| PP-17 Invoice serial | PP-17 | Past 3,573 bills in a day the serial repeated; it now refuses to bill | **current** |
 | | PP-5.2 | A–Z jump strip, matrix money toggle and a due-by-age grid | pending |
 | PP-1 Platform | PP-1.1 | Edge-to-edge insets on every screen | pending |
 | | PP-1.2 | Predictive back | pending |
@@ -85,6 +86,62 @@ PenKhata's memory phase and "PP-0.2" always means a port step.
 | PP-3 Play | PP-3.1 | Upload keystore in secrets, signed AAB | pending |
 | | PP-3.2 | Store assets, privacy policy, Data safety form | pending |
 | | PP-3.3 | Closed testing (12 testers / 14 days) then production | pending |
+
+## Invoice numbering
+
+An invoice number is not a label, it is a compliance document. These are the rules it has to meet,
+and what this app does about each.
+
+**Rule 46(b) of the CGST Rules.** The serial number of a tax invoice must be consecutive, unique
+for a financial year, and not exceed sixteen characters. Only letters, digits, the hyphen and the
+slash may be used. A registered person may use one or more series, each approved separately.
+
+**Rule 53(1A)(c).** A credit note or a debit note carries the same obligation: a consecutive
+serial, unique for the year, no more than sixteen characters.
+
+**The e-invoice portal adds its own refusals.** A leading zero, a leading slash or hyphen, and
+lower case are all rejected when an IRN is generated. The format below avoids all three.
+
+### The format
+
+```
+MM/2627/0912/001
+ ^  ^    ^    ^
+ |  |    |    three-character counter
+ |  |    day and month of the invoice (ddmm)
+ |  financial year, as 2627 for 2026-27
+ two-letter outlet code
+```
+
+Sixteen characters exactly. The counter is three characters, never four, so the number cannot
+grow a seventeenth character however many bills are made.
+
+### The per-day ceiling: 3,573
+
+The counter holds 999 numeric serials, then a letter and two digits: A01 to A99, B01 to B99, and so
+on through Z99. That is 999 + (26 x 99) = **3,573 numbers in one day at one outlet**.
+
+Past that, the serial cannot be extended without breaking the sixteen-character rule. The app
+therefore **refuses to bill** and says so on the form. It does not wrap, does not invent a number,
+and does not quietly repeat one. An earlier build clamped the letter at Z, which made the serial
+begin repeating at 3,574 — two bills sharing a number in one financial year is a compliance
+failure, and it was fixed.
+
+The way out is to start a new series, or to open a second outlet, each of which has its own code.
+
+### Numbers are never reused
+
+A cancelled invoice keeps its number. It is not deleted, not renumbered, and the number is never
+handed to another bill. Cancelled documents are reported in **Table 13 of GSTR-1**, which is the
+only way that table can be produced honestly.
+
+### The financial year
+
+The rule is that the financial year comes from the invoice date. This app takes it from the day the
+bill is being made, which is the same thing for every bill made on its own date. If you edit the
+date on the form to a date in a different financial year — back-dating a bill into March after
+April has begun, say — the number keeps the year of the day you typed it. Check the number before
+saving a back-dated bill.
 
 ## Why PP-0.1 builds on the old toolchain
 

@@ -1547,12 +1547,23 @@ fun serialDayKey(): String {
 
 // Three characters, so the number stays sixteen. Past 999 the third digit becomes a letter rather
 // than a fourth digit: 999 then A01. A fourth digit would make an illegal seventeen.
+// 999 numeric serials, then 26 letters x 99 = 3,573 numbers in a day at one outlet. The old code
+// clamped the letter at Z, so from 3,574 the serial began repeating - and two bills with one
+// number in a financial year is a compliance failure, not a display glitch.
+const val SERIAL_MAX_PER_DAY = 3573
+
+// Empty means the day's serials are used up. The caller must refuse to bill, never invent a
+// number and never grow past sixteen characters.
 fun serialText(n: Int): String {
+    if(n < 1) return ""
     if(n <= 999) return String.format("%03d", n)
     val k = n - 1000
-    val letter = ('A'.code + (k / 99).coerceAtMost(25)).toChar()
+    if(k >= 26 * 99) return ""
+    val letter = ('A'.code + (k / 99)).toChar()
     return "" + letter + String.format("%02d", (k % 99) + 1)
 }
+
+fun serialsExhausted(n: Int): Boolean = n > SERIAL_MAX_PER_DAY
 
 // Empty means the month's counter has run out. The caller must refuse to bill, not invent a number.
 fun nextInvoiceNo(ctx: Context, prefs: android.content.SharedPreferences): String {
@@ -1564,7 +1575,9 @@ fun nextInvoiceNo(ctx: Context, prefs: android.content.SharedPreferences): Strin
     val key = serialDayKey()
     val serial = if(b != null && b.serialMonth == key) b.nextSerial else 1
     val code2 = if(b != null) invoiceCodeOf(b, prefs) else "IN"
-    return code2 + "/" + fy4 + "/" + ddmm + "/" + serialText(serial)
+    val tail = serialText(serial)
+    if(tail.isBlank()) return ""      // the day is full: the caller must refuse, not invent
+    return code2 + "/" + fy4 + "/" + ddmm + "/" + tail
 }
 
 // How many bills have been issued today, so the screen can warn before the serial turns a corner.
@@ -5662,7 +5675,10 @@ fun BillForm(isQuote: Boolean, onNewBill: () -> Unit) {
         }
         Card(Modifier.padding(vertical=5.dp)) { Column(Modifier.padding(10.dp)) {
             OutlinedTextField(invNo, {invNo=it}, label={Text("Inv No")}, modifier=Modifier.fillMaxWidth(), keyboardOptions=KeyboardOptions(imeAction=ImeAction.Next), keyboardActions=KeyboardActions(onNext={ focusManager.moveFocus(FocusDirection.Down) }))
-            if(invNearFull) Text("\u26a0 " + invSerial + " bills issued today. The number stays sixteen characters - past 999 the serial becomes A01 rather than a fourth digit.",
+            if(invNo.isBlank()) Text("\u26a0 The day's serials are used up (" + SERIAL_MAX_PER_DAY +
+                "). No bill can be saved until a new series or a second outlet is opened.",
+                fontSize = 10.sp, color = Color.Red, fontWeight = FontWeight.Bold)
+            else if(invNearFull) Text("\u26a0 " + invSerial + " bills issued today. The number stays sixteen characters - past 999 the serial becomes A01 rather than a fourth digit.",
                 fontSize = 11.sp, color = Color(0xFFB26A00))
             OutlinedTextField(date, {date=it}, label={Text("Date")}, modifier=Modifier.fillMaxWidth(), keyboardOptions=KeyboardOptions(imeAction=ImeAction.Next), keyboardActions=KeyboardActions(onNext={ focusManager.moveFocus(FocusDirection.Down) }))
             Row { OutlinedTextField(payMode, {payMode=it}, label={Text("Pay Mode")}, modifier=Modifier.weight(1f), keyboardOptions=KeyboardOptions(imeAction=ImeAction.Next), keyboardActions=KeyboardActions(onNext={ focusManager.moveFocus(FocusDirection.Down) })); Spacer(Modifier.width(5.dp)); OutlinedTextField(delNote, {delNote=it}, label={Text("Delivery Note")}, modifier=Modifier.weight(1f), keyboardOptions=KeyboardOptions(imeAction=ImeAction.Next), keyboardActions=KeyboardActions(onNext={ focusManager.moveFocus(FocusDirection.Down) })) }
@@ -6099,6 +6115,15 @@ fun BillForm(isQuote: Boolean, onNewBill: () -> Unit) {
             else if(finOn && Math.abs(calc.paid - Math.ceil((calc.grand - disbAmt).coerceAtLeast(0.0))) >= 0.005) {
                 val need = Math.ceil((calc.grand - disbAmt).coerceAtLeast(0.0))
                 Toast.makeText(ctx, "Collect exactly \u20b9" + inr(need) + " down - not more, not less", Toast.LENGTH_LONG).show()
+            }
+            else if(invNo.isBlank()) {
+                // the day's serials are used up, or the box was emptied - either way no number,
+                // so no bill. A repeat is a compliance failure, not a cosmetic one.
+                Toast.makeText(ctx, if(serialsExhausted(invSerial))
+                    "The day's invoice serials are used up (" + SERIAL_MAX_PER_DAY +
+                    "). Start a new series or open a second outlet - the bill was not saved."
+                    else "An invoice number is needed before the bill can be saved.",
+                    Toast.LENGTH_LONG).show()
             }
             else {
                 // Snapshot everything now: the form is cleared once the PDF is written.
@@ -10017,6 +10042,7 @@ fun convertQuoteToInvoice(ctx: Context, quoteMs: Long): File? {
     val calc = computeBill(lines, bd, exch, cash, upi, card, seller.state, buyer.state, discountDivisor(ctx.getSharedPreferences("penkhata_data", Context.MODE_PRIVATE)))
     val prefs = ctx.getSharedPreferences("penkhata_data", Context.MODE_PRIVATE)
     val invNo = nextInvoiceNo(ctx, prefs)
+    if(invNo.isBlank()) return null   // the day's serials are used up: no number, so no bill
     val dateStr = SimpleDateFormat("dd-MMM-yyyy", Locale.ENGLISH).format(Date())
     val ms = System.currentTimeMillis()
     saveInvoiceData(ctx, ms, false, invNo, dateStr, o.optString("payMode"), o.optString("delNote"), buyer, seller,

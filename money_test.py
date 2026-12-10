@@ -406,30 +406,97 @@ def test_invoice_number_fits_sixteen():
     XX/2627/0412/001 - two letters, the year, the day and month, then the counter. The counter
     resets with the date printed beside it, and past 999 the third character becomes a letter so
     the number never grows a seventeenth.
+
+    The ceiling is 999 numeric + 26 letters x 99 = 3,573 numbers a day at one outlet. The old
+    code clamped the letter at Z, so from 3,574 the serial started repeating - and two bills with
+    one number in a financial year is a compliance failure. It now refuses instead.
     """
+    SERIAL_MAX = 3573
+
     def serial_text(n):
+        if n < 1:
+            return ""
         if n <= 999:
             return "%03d" % n
         k = n - 1000
-        return chr(ord('A') + min(k // 99, 25)) + "%02d" % (k % 99 + 1)
+        if k >= 26 * 99:
+            return ""          # the day's serials are used up
+        return chr(ord('A') + k // 99) + "%02d" % (k % 99 + 1)
 
     def make(code, fy, dd, mm, n):
-        return "%s/%s/%02d%02d/%s" % (code, fy, dd, mm, serial_text(n))
+        tail = serial_text(n)
+        if tail == "":
+            return ""
+        return "%s/%s/%02d%02d/%s" % (code, fy, dd, mm, tail)
 
+    # the shape is unchanged
     check("fits in sixteen", len(make("MM", "2627", 4, 12, 1)) <= 16, True)
     check("sixteen at the limit", len(make("MM", "2627", 31, 12, 999)), 16)
     check("only letters, digits and slashes",
           bool(re.fullmatch(r"[A-Z]{2}/\d{4}/\d{4}/[0-9A-Z]{3}", make("MM", "2627", 4, 12, 1))), True)
     check("the serial never grows to four digits", len(serial_text(1000)), 3)
     check("1000 becomes A01", serial_text(1000), "A01")
-    # each letter carries ninety-nine numbers: A01..A99, then B01
     check("1098 becomes A99", serial_text(1098), "A99")
     check("1099 becomes B01", serial_text(1099), "B01")
     check("999 stays numeric", serial_text(999), "999")
     check("still sixteen past 999", len(make("MM", "2627", 4, 12, 1000)), 16)
+
+    # the ceiling
+    check("3573 is the last usable number", serial_text(3573), "Z99")
+    check("and it is still three characters", len(serial_text(3573)), 3)
+    check("3574 is refused, not repeated", serial_text(3574), "")
+    check("and so is everything past it", serial_text(99999), "")
+    check("a refused serial makes no invoice number", make("MM", "2627", 4, 12, 3574), "")
+    check("serial zero is not a number either", serial_text(0), "")
+
+    # every number in the range, once
+    seen = {}
+    collisions = []
+    wrong_length = []
+    for n in range(1, SERIAL_MAX + 1):
+        tail = serial_text(n)
+        if len(tail) != 3:
+            wrong_length.append((n, tail))
+        if tail in seen:
+            collisions.append((n, seen[tail], tail))
+        else:
+            seen[tail] = n
+    check("every serial from 1 to 3573 is three characters", wrong_length, [])
+    check("no two bills in a day share a number", collisions, [])
+    check("that is 3573 distinct numbers", len(seen), SERIAL_MAX)
+
+    # the full number, across the whole range, is sixteen characters and unique
+    full = {}
+    bad = []
+    for n in range(1, SERIAL_MAX + 1):
+        num = make("MM", "2627", 31, 12, n)
+        if len(num) != 16:
+            bad.append((n, num, len(num)))
+        if num in full:
+            bad.append((n, "repeat of " + full[num]))
+        full[num] = num
+    check("every full number is exactly sixteen characters", bad, [])
+    check("and every full number is unique", len(full), SERIAL_MAX)
+
+    # two outlets, two days: still no collision
     check("two outlets never collide", make("MM", "2627", 4, 12, 1) == make("CN", "2627", 4, 12, 1), False)
     check("a new day is a new number", make("MM", "2627", 4, 12, 1) == make("MM", "2627", 5, 12, 1), False)
     check("4 Dec is not 12 April", make("MM", "2627", 4, 12, 1) == make("MM", "2627", 12, 4, 1), False)
+
+    # the shipped code must actually do this, not just the mirror
+    import os
+    root = os.path.dirname(os.path.abspath(__file__))
+    src = open(os.path.join(root, "app", "src", "main", "java", "com", "swamendu",
+                            "cckhata", "MainActivity.kt"), encoding="utf-8").read()
+    ok("the ceiling is a named constant", "const val SERIAL_MAX_PER_DAY = 3573" in src)
+    ok("the letter is no longer clamped at Z", "coerceAtMost(25)" not in src)
+    ok("past the ceiling the serial is empty", "if(k >= 26 * 99) return \"\"" in src)
+    ok("nextInvoiceNo hands back empty rather than inventing",
+       "if(tail.isBlank()) return \"\"" in src)
+    ok("the bill form refuses to save without a number", "else if(invNo.isBlank())" in src)
+    ok("and says why", "invoice serials are used up" in src)
+    ok("a quotation cannot be converted either",
+       "if(invNo.isBlank()) return null" in src)
 
 
 def test_place_of_supply_decides_the_tax():
