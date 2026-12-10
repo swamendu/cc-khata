@@ -10704,7 +10704,9 @@ fun saveDebitNote(ctx: Context, d: DebitNote): Long = try {
     w.beginTransaction()
     try {
         val id = w.insert("debit_notes", null, cv)
-        if(id <= 0) return -1L
+        // throw rather than return: this function has an expression body, and the throw lands in
+        // the catch below while the finally rolls the transaction back
+        if(id <= 0) throw IllegalStateException("the debit note was not written")
         val items = listOf(InvItem(d.model, d.imei, "8517", d.qty.toDouble(), d.taxable, "pcs", 18.0))
         deductStock(ctx, items)
         w.setTransactionSuccessful()
