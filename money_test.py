@@ -1943,6 +1943,34 @@ def test_a_day_label_keeps_its_year():
     check("eleven keeps it", label[:11], "10-Dec-2026")
 
 
+def test_the_financial_year_comes_from_the_invoice_date():
+    """Rule 46(b) makes the serial unique for the financial year, so the year in the number must
+    be the year of the bill's own date - not the day it happened to be typed."""
+    import os
+    root = os.path.dirname(os.path.abspath(__file__))
+    src = open(os.path.join(root, "app", "src", "main", "java", "com", "swamendu",
+                            "cckhata", "MainActivity.kt"), encoding="utf-8").read()
+
+    ok("there is a year-for-any-date function", "fun fyLabelFor(ms: Long)" in src)
+    ok("the clock version uses it", "fun fyLabel(): String = fyLabelFor(System.currentTimeMillis())" in src)
+    ok("the number takes its year from the invoice date",
+       "fyLabelFor(if(invoiceDateMs > 0L) invoiceDateMs else System.currentTimeMillis())" in src)
+    ok("the form passes the date on the form", "nextInvoiceNo(ctx, prefs, parseAnyDate(date))" in src)
+    ok("and follows a changed date until the number is typed over", "if(!invNoTouched) invNo = nextInvoiceNo" in src)
+    ok("the day and month stay with the day of issue", "val ddmm = String.format" in src)
+
+    # mirrored: April to March
+    import datetime
+    def fy(d):
+        start = d.year if d.month >= 4 else d.year - 1
+        return "%02d-%02d" % (start % 100, (start + 1) % 100)
+    check("1 April starts the new year", fy(datetime.date(2026, 4, 1)), "26-27")
+    check("31 March is still the old one", fy(datetime.date(2026, 3, 31)), "25-26")
+    check("a bill in December is in 26-27", fy(datetime.date(2026, 12, 11)), "26-27")
+    check("a bill in January is too", fy(datetime.date(2027, 1, 5)), "26-27")
+    check("a back-dated bill keeps its own year", fy(datetime.date(2026, 3, 30)), "25-26")
+
+
 def test_reset_rebuilds_the_bill_form():
     """A hand-written reset list drifts: nameLocked was never on it, so RESET left the buyer
     locked to a customer whose details it had just erased. This guards the shape of the fix,
@@ -2649,6 +2677,7 @@ def main():
                test_the_gstr2b_reconciliation,
                test_a_two_row_write_is_all_or_nothing,
                test_a_day_label_keeps_its_year,
+               test_the_financial_year_comes_from_the_invoice_date,
                test_table_13_adds_up,
                test_cash_limit_section_186,
                test_the_two_mandatory_gates,

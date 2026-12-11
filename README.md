@@ -77,7 +77,8 @@ PenKhata's memory phase and "PP-0.2" always means a port step.
 | PP-16 GSTR-2B | PP-16 | What the distributors declared, against the challans in the books | done — `b41` |
 | PP-17 Invoice serial | PP-17 | Past 3,573 bills in a day the serial repeated; it now refuses to bill | done — `b42` |
 | PP-18.1 Atomic writes | PP-18.1 | A trade-in and a return each wrote two rows; now both or neither | done — `b43` |
-| PP-18.2 Day labels | PP-18.2 | dd-MMM-yyyy was cut to ten characters: the screen read 10-Dec-202 | **current** |
+| PP-18.2 Day labels | PP-18.2 | dd-MMM-yyyy was cut to ten characters: the screen read 10-Dec-202 | done — `b44` |
+| PP-18.3 Financial year | PP-18.3 | The year in the number now comes from the invoice date | **current** |
 | | PP-5.2 | A–Z jump strip, matrix money toggle and a due-by-age grid | pending |
 | PP-1 Platform | PP-1.1 | Edge-to-edge insets on every screen | pending |
 | | PP-1.2 | Predictive back | pending |
@@ -139,11 +140,18 @@ only way that table can be produced honestly.
 
 ### The financial year
 
-The rule is that the financial year comes from the invoice date. This app takes it from the day the
-bill is being made, which is the same thing for every bill made on its own date. If you edit the
-date on the form to a date in a different financial year — back-dating a bill into March after
-April has begun, say — the number keeps the year of the day you typed it. Check the number before
-saving a back-dated bill.
+The rule is that the financial year comes from the invoice date, and it now does: the year in the
+number is the year of the date on the bill. Back-date a bill into March after April has begun and
+it carries the year that is ending, which is the year it belongs to.
+
+The day and month in the number stay with the day of issue, and that is deliberate. The counter
+resets with the day, so a number can never repeat; if the day and month followed an edited date
+instead, two bills back-dated to the same day from different real days could be handed the same
+serial. The day and month are a convenience — Rule 46(b) asks for a consecutive serial, not for a
+date inside it.
+
+The number follows a change of date until you type over it. Once you have edited the number by
+hand, the app leaves it alone.
 
 ## Why PP-0.1 builds on the old toolchain
 

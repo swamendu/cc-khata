@@ -205,8 +205,12 @@ fun computeBill(items: List<InvItem>, billDiscount: Double, exchange: Double, ca
 fun fmt(v: Double): String = String.format("%.2f", v)
 
 // Indian financial year label, e.g. "25-26" for bills dated after 1 April 2025.
-fun fyLabel(): String {
-    val c = Calendar.getInstance()
+fun fyLabel(): String = fyLabelFor(System.currentTimeMillis())
+
+// The financial year a date belongs to: April to March. A bill dated 31 March belongs to the year
+// that is ending; one dated 1 April to the year that has just begun.
+fun fyLabelFor(ms: Long): String {
+    val c = Calendar.getInstance().apply { timeInMillis = ms }
     val start = if(c.get(Calendar.MONTH) + 1 >= 4) c.get(Calendar.YEAR) else c.get(Calendar.YEAR) - 1
     return String.format("%02d-%02d", start % 100, (start + 1) % 100)
 }
@@ -1566,10 +1570,14 @@ fun serialText(n: Int): String {
 fun serialsExhausted(n: Int): Boolean = n > SERIAL_MAX_PER_DAY
 
 // Empty means the month's counter has run out. The caller must refuse to bill, not invent a number.
-fun nextInvoiceNo(ctx: Context, prefs: android.content.SharedPreferences): String {
+// invoiceDateMs is the date on the bill. The year comes from it, because Rule 46(b) makes the
+// serial unique for the financial year and a back-dated bill belongs to the year of its own date.
+// The day and month in the number stay with the day of issue, which is what keeps two bills from
+// ever sharing a number: the counter resets with that day.
+fun nextInvoiceNo(ctx: Context, prefs: android.content.SharedPreferences, invoiceDateMs: Long = 0L): String {
     val branches = loadBranches(ctx)
     val b = branches.firstOrNull { it.code == activeBranchCode(prefs) } ?: branches.firstOrNull()
-    val fy4 = fyLabel().replace("-", "")
+    val fy4 = fyLabelFor(if(invoiceDateMs > 0L) invoiceDateMs else System.currentTimeMillis()).replace("-", "")
     val c = Calendar.getInstance()
     val ddmm = String.format("%02d%02d", c.get(Calendar.DAY_OF_MONTH), c.get(Calendar.MONTH) + 1)
     val key = serialDayKey()
@@ -5425,11 +5433,18 @@ fun BillForm(isQuote: Boolean, onNewBill: () -> Unit) {
         val bb = bl.firstOrNull { it.code == activeBranchCode(prefs) } ?: bl.firstOrNull()
         (bb?.invCode ?: "") + "|" + (bb?.serialMonth ?: "") + "|" + (bb?.code ?: "")
     }
-    var invNo by rememberSaveable(invKey) { mutableStateOf(nextInvoiceNo(ctx, prefs)) }
+    // the bill's date is declared first: the number below takes its financial year from it
+    var date by rememberSaveable { mutableStateOf(SimpleDateFormat("dd-MMM-yyyy", Locale.ENGLISH).format(Date())) }
+    var invNo by rememberSaveable(invKey) { mutableStateOf(nextInvoiceNo(ctx, prefs, parseAnyDate(date))) }
+    var invNoTouched by remember { mutableStateOf(false) }
+    // the date may be changed after the form opens; the year in the number follows it, until the
+    // shopkeeper types a number of their own
+    LaunchedEffect(date) {
+        if(!invNoTouched) invNo = nextInvoiceNo(ctx, prefs, parseAnyDate(date))
+    }
     // a day past 900 bills is worth saying out loud, but it must never stop a sale
     val invSerial = remember(invKey) { currentSerialToday(ctx, prefs) }
     val invNearFull = invSerial >= 900
-    var date by rememberSaveable { mutableStateOf(SimpleDateFormat("dd-MMM-yyyy", Locale.ENGLISH).format(Date())) }
     var payMode by rememberSaveable { mutableStateOf("") }; var delNote by rememberSaveable { mutableStateOf("") }
     var bName by rememberSaveable { mutableStateOf("") }
     var bAddr1 by rememberSaveable { mutableStateOf("") }; var bAddr2 by rememberSaveable { mutableStateOf("") }
@@ -5674,7 +5689,7 @@ fun BillForm(isQuote: Boolean, onNewBill: () -> Unit) {
             TextButton(onClick = { onNewBill(); Toast.makeText(ctx, "Cleared", Toast.LENGTH_SHORT).show() }) { Text("RESET", color = Color.Red) }
         }
         Card(Modifier.padding(vertical=5.dp)) { Column(Modifier.padding(10.dp)) {
-            OutlinedTextField(invNo, {invNo=it}, label={Text("Inv No")}, modifier=Modifier.fillMaxWidth(), keyboardOptions=KeyboardOptions(imeAction=ImeAction.Next), keyboardActions=KeyboardActions(onNext={ focusManager.moveFocus(FocusDirection.Down) }))
+            OutlinedTextField(invNo, {invNo=it; invNoTouched=true}, label={Text("Inv No")}, modifier=Modifier.fillMaxWidth(), keyboardOptions=KeyboardOptions(imeAction=ImeAction.Next), keyboardActions=KeyboardActions(onNext={ focusManager.moveFocus(FocusDirection.Down) }))
             if(invNo.isBlank()) Text("\u26a0 The day's serials are used up (" + SERIAL_MAX_PER_DAY +
                 "). No bill can be saved until a new series or a second outlet is opened.",
                 fontSize = 10.sp, color = Color.Red, fontWeight = FontWeight.Bold)
