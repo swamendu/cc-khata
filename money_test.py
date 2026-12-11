@@ -1921,6 +1921,28 @@ def test_a_two_row_write_is_all_or_nothing():
     ok("a single-write payment is left alone", "beginTransaction" not in g)
 
 
+def test_a_day_label_keeps_its_year():
+    """dd-MMM-yyyy is eleven characters. Taking ten gives 10-Dec-202, which was on screen."""
+    import os
+    root = os.path.dirname(os.path.abspath(__file__))
+    src = open(os.path.join(root, "app", "src", "main", "java", "com", "swamendu",
+                            "cckhata", "MainActivity.kt"), encoding="utf-8").read()
+
+    ok("the settlements day keeps eleven characters", '(c.getString(0) ?: "").take(11)' in src)
+    ok("so does the sales day table", 'val day = (c.getString(0) ?: "").take(11)' in src)
+    ok("and the sales rows", "val day = date.take(11)" in src)
+    ok("the date parser keeps eleven too", "text.trim().take(11)" in src)
+    ok("an imported register tries every date shape", "val ms = parseAnyDate(dateStr)" in src)
+    ok("no date is truncated to ten any more",
+       "rawDate.take(10)" not in src and "date.take(10)" not in src)
+
+    # mirrored: what the screen used to show
+    label = "10-Dec-2026"
+    check("eleven characters is the whole date", len(label), 11)
+    check("ten characters loses the year", label[:10], "10-Dec-202")
+    check("eleven keeps it", label[:11], "10-Dec-2026")
+
+
 def test_reset_rebuilds_the_bill_form():
     """A hand-written reset list drifts: nameLocked was never on it, so RESET left the buyer
     locked to a customer whose details it had just erased. This guards the shape of the fix,
@@ -2626,6 +2648,7 @@ def main():
                test_returns_and_card_settlements,
                test_the_gstr2b_reconciliation,
                test_a_two_row_write_is_all_or_nothing,
+               test_a_day_label_keeps_its_year,
                test_table_13_adds_up,
                test_cash_limit_section_186,
                test_the_two_mandatory_gates,

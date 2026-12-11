@@ -10584,7 +10584,7 @@ fun parseGstr2bTable(table: List<List<String>>): List<Gstr2bLine> {
 }
 
 fun parseAnyDate(text: String): Long {
-    val t = text.trim().take(10)
+    val t = text.trim().take(11)
     if(t.isBlank()) return 0L
     for(pat in arrayOf("dd-MM-yyyy", "dd/MM/yyyy", "yyyy-MM-dd", "dd-MMM-yyyy", "dd-MMM-yy")) {
         try {
@@ -10755,7 +10755,7 @@ fun loadDayCardUpi(ctx: Context, fromMs: Long, toMs: Long): List<DayCardUpi> {
             "SELECT IFNULL(date,''), SUM(IFNULL(card,0)), SUM(IFNULL(upi,0)), MAX(IFNULL(ms,0)) FROM bills " +
             "WHERE ms >= ? AND ms < ? AND IFNULL(quote,0) = 0 AND IFNULL(cancelled,0) = 0 " +
             "GROUP BY date ORDER BY MAX(ms) DESC", arrayOf(fromMs.toString(), toMs.toString())).use { c ->
-            while(c.moveToNext()) out.add(DayCardUpi((c.getString(0) ?: "").take(10),
+            while(c.moveToNext()) out.add(DayCardUpi((c.getString(0) ?: "").take(11),
                 c.getDouble(1), c.getDouble(2), c.getLong(3)))
         }
     } catch(e: Exception) { noteLoadError("card upi by day", e) }
@@ -10836,7 +10836,7 @@ fun rebuildSalesDay(ctx: Context): Int {
         dbh.rawQuery("SELECT IFNULL(date,''), IFNULL(cogs,0), IFNULL(lines,''), IFNULL(ms,0), IFNULL(inv,'') FROM bills " +
             "WHERE IFNULL(quote,0) = 0 AND IFNULL(cancelled,0) = 0", null).use { c ->
             while(c.moveToNext()) {
-                val day = (c.getString(0) ?: "").take(10)
+                val day = (c.getString(0) ?: "").take(11)
                 if(day.isBlank()) continue
                 val cogs = c.getDouble(1)
                 val dayMs = c.getLong(3)
@@ -12161,7 +12161,7 @@ fun loadSalesRows(ctx: Context, fromMs: Long, toMs: Long): List<SaleRow> {
             arrayOf(fromMs.toString(), toMs.toString())).use { c ->
             while(c.moveToNext()) {
                 val ms = c.getLong(0); val inv = c.getString(1) ?: ""; val date = c.getString(2) ?: ""
-                val day = date.take(10)
+                val day = date.take(11)
                 val arr = try { org.json.JSONArray(c.getString(3) ?: "[]") } catch(e: Exception) { org.json.JSONArray() }
                 for(i in 0 until arr.length()) {
                     val o = arr.optJSONObject(i) ?: continue
@@ -12375,11 +12375,10 @@ fun buildImportPlan(rows: List<List<String>>): ImportPlan {
         if(serial.isNotBlank()) serials[serial] = (serials[serial] ?: 0) + 1
         val rawDate = cell(cDate)
         val dNum = rawDate.toDoubleOrNull()
-        val dateStr = if(dNum != null) excelDate(dNum) else rawDate.take(10)
-        val ms = try {
-            SimpleDateFormat(if(dateStr.length >= 10 && dateStr[2] == '-') "dd-MM-yyyy" else "yyyy-MM-dd", Locale.ENGLISH)
-                .parse(dateStr.take(10))?.time ?: System.currentTimeMillis()
-        } catch(e: Exception) { System.currentTimeMillis() }
+        val dateStr = if(dNum != null) excelDate(dNum) else rawDate
+        // an imported register writes dates a dozen ways; try each rather than guessing one and
+        // silently filing every bill under today
+        val ms = parseAnyDate(dateStr).let { if(it > 0) it else System.currentTimeMillis() }
         val rate = if(qty > 0.0) value / qty else value
         val line = ImportLine(prod, brandRaw.ifBlank { "OTHER" }, cell(cClass), serial, qty, rate)
         val existing = order[inv]
