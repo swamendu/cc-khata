@@ -10383,6 +10383,15 @@ fun snoozeOffDevice(ctx: Context) {
 // ---------------------------------------------------------------- backup tables
 // The tables a restore must carry. Everything a shop cannot re-enter by hand: what it received,
 // what it owes, what it lent, what it is owed, and which schemes it is chasing.
+// Tables that are NOT carried, and why. Anything created and not listed here or in
+// BACKUP_TABLES fails a test, so a new table cannot be forgotten quietly.
+//   sales_day       a cache rebuilt from the bills
+//   hsn_tax_rates   the rate schedule, re-imported from the published file
+//   sku_price_history, stock_adjust, audit_log   history and logs, not balances
+//   customers       dumped and restored explicitly below, not through the map
+val DERIVED_TABLES = listOf("sales_day", "hsn_tax_rates", "sku_price_history", "stock_adjust",
+                            "audit_log", "customers")
+
 val BACKUP_TABLES: List<Pair<String, List<String>>> = listOf(
     // the master data first: a restore that loses the catalogue is a shop that cannot bill
     "branches" to listOf("code","name","address","pincode","gstin","phone","state","series","nextSerial","invCode","serialMonth"),
@@ -10413,6 +10422,19 @@ val BACKUP_TABLES: List<Pair<String, List<String>>> = listOf(
     "scheme_models" to listOf("id","schemeId","modelCode","modelName","perUnit"),
     "scheme_claims" to listOf("id","schemeId","billMs","inv","day","modelCode","imei","qty","amount","status","note","createdMs"),
     "price_drops" to listOf("id","sku","model","oldDp","newDp","effectiveMs","heldUnits","claimAmt","note","createdMs"),
+    // documents that are not bills but carry the same weight: a credit note, a return to a
+    // distributor, and the purchases that never came through a challan
+    "credit_notes" to listOf("id","cnNo","billInv","billMs","date","ms","taxable","cgst","sgst","igst","tax","total","reason","who"),
+    "debit_notes" to listOf("id","no","distributor","date","ms","model","imei","qty","taxable","gst","total","reason"),
+    "purchases" to listOf("ms","distributor","invoiceNo","date","branch","taxable","gst","total","creditDays","note"),
+    "purchase_lines" to listOf("ms","model","brand","category","hsn","qty","cost","gstRate","serials"),
+    // a scheme without its slabs is a scheme that cannot pay out
+    "scheme_slabs" to listOf("id","schemeId","fromQty","toQty","perUnit"),
+    // what the shop typed in against the bank, and the 2B it imported: both are manual work
+    "card_settlements" to listOf("day","mode","expected","actual","note","ms"),
+    "gstr2b" to listOf("id","gstin","supplier","invNo","invDate","taxable","igst","cgst","sgst","cess","total","ms","importMs"),
+    "warranty_claims" to listOf("id","outSerial","outModel","inSerial","inModel","brand","customerName",
+        "customerPhone","claimNo","ms","replenished","note"),
     "audits" to listOf("ms","date","branch","countedBy","note","bookUnits","countedUnits","varianceUnits","bookValue","varianceValue"),
     "audit_lines" to listOf("ms","stockId","model","brand","bookQty","countedQty","cost","missingSerials")
 )

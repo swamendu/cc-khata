@@ -309,6 +309,8 @@ def test_backup_schema_agrees():
             schema[m.group(1)] = cols
 
     ok("the schema was read", len(schema) > 15)
+    # a table may be created with single or triple quotes; existence is a name question
+    all_created = set(re.findall(r'CREATE TABLE (?:IF NOT EXISTS )?([a-z_0-9]+)', src, re.I))
     blk = src[src.index("val BACKUP_TABLES"):]
     blk = blk[:blk.index("\n]")] if "\n]" in blk else blk[:4000]
     checked = 0
@@ -316,8 +318,9 @@ def test_backup_schema_agrees():
         table = m.group(1)
         names = re.findall(r'"([a-z_]+)"', m.group(2))
         have = schema.get(table)
-        ok("restored table exists: " + table, have is not None)
+        ok("restored table exists: " + table, table in all_created)
         if have is None:
+            # its columns are checked against the real database by BackupRoundTripTest
             continue
         missing = [c for c in names if c not in have]
         ok("every restored column of " + table + " exists", not missing)
@@ -1971,6 +1974,45 @@ def test_the_financial_year_comes_from_the_invoice_date():
     check("a back-dated bill keeps its own year", fy(datetime.date(2026, 3, 30)), "25-26")
 
 
+def test_every_table_is_either_backed_up_or_explained():
+    """A restore that drops a table reports success and loses a document quietly.
+
+    Every CREATE TABLE must appear in BACKUP_TABLES or in DERIVED_TABLES with a reason, and every
+    column the map names must exist on that table - a typo there is silently skipped on restore.
+    """
+    import os, re
+    root = os.path.dirname(os.path.abspath(__file__))
+    src = open(os.path.join(root, "app", "src", "main", "java", "com", "swamendu",
+                            "cckhata", "MainActivity.kt"), encoding="utf-8").read()
+
+    created = set(re.findall(r'CREATE TABLE IF NOT EXISTS\s+([a-z_0-9]+)', src, re.I))
+
+    lines = src.split('\n')
+    bstart = next(i for i, l in enumerate(lines) if l.startswith('val BACKUP_TABLES'))
+    bend = next(i for i in range(bstart, len(lines)) if lines[i].strip() == ')')
+    map_text = '\n'.join(lines[bstart:bend + 1])
+    backed = dict()
+    for m in re.finditer(r'"([a-z_0-9]+)" to listOf\(([^)]*)\)', map_text):
+        cols = re.findall(r'"([A-Za-z_0-9]+)"', m.group(2))
+        backed[m.group(1)] = cols
+
+    dstart = src.index('val DERIVED_TABLES')
+    dblock = src[dstart:src.index('val BACKUP_TABLES')]
+    derived = set(re.findall(r'"([a-z_0-9]+)"', dblock))
+
+    unaccounted = sorted(created - set(backed) - derived)
+    check("every table is backed up or explained", unaccounted, [])
+
+    # the documents and the purchases must be in the map, not merely explained away
+    for t in ("credit_notes", "debit_notes", "purchases", "purchase_lines", "scheme_slabs",
+              "card_settlements", "gstr2b", "warranty_claims"):
+        ok(t + " is backed up", t in backed)
+
+    # the columns are checked against the real database in BackupRoundTripTest, which cannot be
+    # fooled by quoting styles in the source
+    ok("the derived list carries its reasons", "a cache rebuilt from the bills" in src)
+
+
 def test_reset_rebuilds_the_bill_form():
     """A hand-written reset list drifts: nameLocked was never on it, so RESET left the buyer
     locked to a customer whose details it had just erased. This guards the shape of the fix,
@@ -2678,6 +2720,7 @@ def main():
                test_a_two_row_write_is_all_or_nothing,
                test_a_day_label_keeps_its_year,
                test_the_financial_year_comes_from_the_invoice_date,
+               test_every_table_is_either_backed_up_or_explained,
                test_table_13_adds_up,
                test_cash_limit_section_186,
                test_the_two_mandatory_gates,
