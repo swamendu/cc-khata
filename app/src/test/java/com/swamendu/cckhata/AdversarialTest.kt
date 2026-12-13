@@ -150,6 +150,7 @@ class AdversarialTest {
         assertTrue("a negative does not crash", amountInWords(-1500.0).isNotEmpty())
         assertTrue("a crore does not crash", amountInWords(10_000_000.0).isNotEmpty())
         assertTrue("a huge number does not crash", amountInWords(1_000_000_000_000.0).isNotEmpty())
-        assertTrue("paise are mentioned", amountInWords(1500.75).contains("75"))
+        assertTrue("paise are written in words", amountInWords(1500.75).contains("Paise"))
+        assertTrue("seventy five paise", amountInWords(1500.75).contains("Seventy Five Paise"))
     }
 }
