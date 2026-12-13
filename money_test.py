@@ -2049,6 +2049,32 @@ def test_the_b2c_correction_finds_the_right_invoices():
     ok("before August 2024 it was correct", not missed(160000, True, "", AUG - 1, AUG))
 
 
+def test_nothing_crashes_on_a_bad_line():
+    """Found by feeding the real functions rubbish: two of them threw."""
+    import os
+    root = os.path.dirname(os.path.abspath(__file__))
+    src = open(os.path.join(root, "app", "src", "main", "java", "com", "swamendu",
+                            "cckhata", "MainActivity.kt"), encoding="utf-8").read()
+
+    ok("the bill discount ceiling cannot be an empty range",
+       "billDiscount.coerceIn(0.0, (taxable + tax).coerceAtLeast(0.0))" in src)
+    ok("a negative quantity or rate is clamped, not multiplied",
+       "it.qty.coerceAtLeast(0.0) * it.rate.coerceAtLeast(0.0)" in src)
+    ok("words for a negative amount do not index the array backwards",
+       'if(num < 0L) return "Minus " + numberToWords(-num)' in src)
+
+    # mirrored: what used to throw
+    def old_coerce_in(value, lo, hi):
+        if hi < lo: raise ValueError("empty range")
+        return max(lo, min(hi, value))
+    threw = False
+    try:
+        old_coerce_in(0.0, 0.0, -5000.0)
+    except ValueError:
+        threw = True
+    ok("an empty coerce range really did throw", threw)
+
+
 def test_reset_rebuilds_the_bill_form():
     """A hand-written reset list drifts: nameLocked was never on it, so RESET left the buyer
     locked to a customer whose details it had just erased. This guards the shape of the fix,
@@ -2758,6 +2784,7 @@ def main():
                test_the_financial_year_comes_from_the_invoice_date,
                test_every_table_is_either_backed_up_or_explained,
                test_the_b2c_correction_finds_the_right_invoices,
+               test_nothing_crashes_on_a_bad_line,
                test_table_13_adds_up,
                test_cash_limit_section_186,
                test_the_two_mandatory_gates,

@@ -166,7 +166,9 @@ fun computeBill(items: List<InvItem>, billDiscount: Double, exchange: Double, ca
                 sellerState: String, buyerState: String, divisor: Boolean = true, financed: Double = 0.0): BillCalc {
     var gross = 0.0; var itemDisc = 0.0; var taxable = 0.0; var tax = 0.0; var buyback = 0.0
     for(it in items) {
-        val g = it.qty * it.rate
+        // a quantity or a rate below zero is not a sale; clamped, not thrown, so one bad line
+        // cannot stop the counter
+        val g = it.qty.coerceAtLeast(0.0) * it.rate.coerceAtLeast(0.0)
         val net = netAfterDiscount(g, it.discount, divisor)
         val d = g - net
         val tr = it.taxRate.coerceIn(0.0, 100.0)
@@ -183,7 +185,9 @@ fun computeBill(items: List<InvItem>, billDiscount: Double, exchange: Double, ca
             gross += g; itemDisc += d; taxable += base; tax += (net - base)
         }
     }
-    val bd = billDiscount.coerceIn(0.0, taxable + tax)
+    // a negative line - a mistyped rate, an imported row - must not make this throw. coerceIn
+    // with an empty range (0..negative) raises, and that took the whole bill form down.
+    val bd = billDiscount.coerceIn(0.0, (taxable + tax).coerceAtLeast(0.0))
     // The bill discount is spread over taxable value and tax in proportion, so the
     // printed rows add up: Gross - Discount = Taxable Value + CGST + SGST.
     val netBeforeBillDisc = taxable + tax
@@ -14226,6 +14230,8 @@ fun deleteLedgerEntry(ctx: Context, id: Long): Boolean = try {
 } catch(e: Exception) { noteLoadError("ledger delete", e); false }
 fun numberToWords(num: Long): String {
     if(num==0L) return "Zero"
+    // a negative reached this through an exchange larger than the bill and crashed the print
+    if(num < 0L) return "Minus " + numberToWords(-num)
     val u=arrayOf("","One","Two","Three","Four","Five","Six","Seven","Eight","Nine","Ten","Eleven","Twelve","Thirteen","Fourteen","Fifteen","Sixteen","Seventeen","Eighteen","Nineteen")
     val t=arrayOf("","","Twenty","Thirty","Forty","Fifty","Sixty","Seventy","Eighty","Ninety")
     fun rec(n:Long):String{

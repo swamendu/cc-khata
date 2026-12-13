@@ -50,7 +50,8 @@ class AdversarialTest {
     fun aBillDiscountLargerThanTheBillIsClamped() {
         val c = bill(listOf(item(1000.0)), bd = 99999.0)
         sane("bill discount over the total", c)
-        assertTrue("the discount is capped at what is due", c.billDiscount <= c.taxable + c.totalTax + 0.02)
+        // the discount is capped at what was due BEFORE it was applied, which is the gross
+        assertTrue("the discount is capped at what is due", c.billDiscount <= c.gross + 0.02)
         assertTrue("and the bill does not go negative", c.grand >= -0.01)
     }
 
