@@ -112,4 +112,31 @@ class Gstr2bTest {
         assertEquals("the challan is at risk", 1, m.onlyInBooks.size)
         assertEquals("and its credit is counted", 180.0, m.itcAtRisk, 0.01)
     }
+
+    @Test
+    fun thePortalPdfIsReadWhenItsShapeIsRecognisable() {
+        // a line as the portal prints it: gstin, name, invoice, date, value, then the tax columns
+        val text = """
+            GSTIN of supplier  Trade name  Invoice number  Invoice Date  Invoice Value  Taxable Value  IGST  CGST  SGST  Cess
+            21AABCU9603R1ZM ACME DISTRIBUTORS INV/26-27/042 05-12-2026 59000.00 50000.00 0.00 4500.00 4500.00 0.00
+        """.trimIndent()
+        val lines = parseGstr2bText(text)
+        assertEquals("one invoice read from the text", 1, lines.size)
+        val l = lines[0]
+        assertEquals("the gstin", "21AABCU9603R1ZM", l.gstin)
+        assertEquals("the invoice number", "INV/26-27/042", l.invNo)
+        assertEquals("the taxable value is the first of the five tail figures", 50000.0, l.taxable, 0.01)
+        assertEquals("cgst", 4500.0, l.cgst, 0.01)
+        assertEquals("sgst", 4500.0, l.sgst, 0.01)
+        assertEquals("the tax adds up", 9000.0, l.tax, 0.01)
+    }
+
+    @Test
+    fun aPdfWithoutInvoicesGivesNothingRatherThanGuesses() {
+        assertEquals("prose is not an invoice", 0, parseGstr2bText("GSTR-2B summary for December 2026. No invoices.").size)
+        assertEquals("an empty document is safe", 0, parseGstr2bText("").size)
+        // a gstin with no invoice number and no figures is not enough
+        assertEquals("a bare gstin is not an invoice", 0,
+            parseGstr2bText("21AABCU9603R1ZM ACME DISTRIBUTORS").size)
+    }
 }

@@ -79,7 +79,8 @@ PenKhata's memory phase and "PP-0.2" always means a port step.
 | PP-18.1 Atomic writes | PP-18.1 | A trade-in and a return each wrote two rows; now both or neither | done — `b43` |
 | PP-18.2 Day labels | PP-18.2 | dd-MMM-yyyy was cut to ten characters: the screen read 10-Dec-202 | done — `b44` |
 | PP-18.3 Financial year | PP-18.3 | The year in the number now comes from the invoice date | done — `b45` |
-| PP-19 Backup coverage | PP-19 | Eight tables were missing from the backup, including credit notes | **current** |
+| PP-19 Backup coverage | PP-19 | Eight tables were missing from the backup, including credit notes | done — `b46` |
+| PP-20 B2C correction and PDF | PP-20 | A list of the invoices to amend, and a PDF reader for the 2B | **current** |
 | | PP-5.2 | A–Z jump strip, matrix money toggle and a due-by-age grid | pending |
 | PP-1 Platform | PP-1.1 | Edge-to-edge insets on every screen | pending |
 | | PP-1.2 | Predictive back | pending |

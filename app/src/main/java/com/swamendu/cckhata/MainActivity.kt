@@ -2162,6 +2162,7 @@ fun MainAppScreen() {
         "history" -> BillsScreen()
         "customers" -> CrmScreen()
         "tradeins" -> TradeInsScreen()
+        "b2cCorrection" -> B2cCorrectionScreen()
         "gstr2b" -> Gstr2bScreen()
         "settlements" -> SettlementsScreen()
         "about" -> AboutScreen(onBack = { currentScreen = "settings" }, onOpenDev = { currentScreen = "dev" })
@@ -2203,6 +2204,7 @@ fun MainAppScreen() {
                     "pricelist" to "Price list",
                     "gst" to "GST returns",
                     "settings" to "Settings",
+                    "b2cCorrection" to "B2C correction",
                     "gstr2b" to "GSTR-2B",
                     "settlements" to "Settlements",
                     "about" to "About"
@@ -9127,6 +9129,69 @@ fun DevOptionsScreen(onBack: () -> Unit) {
 }
 
 @Composable
+fun B2cCorrectionScreen() {
+    val ctx = LocalContext.current
+    val misses by produceState(initialValue = emptyList<B2cMiss>()) {
+        value = withContext(Dispatchers.IO) { loadB2cCorrection(ctx) }
+    }
+    val byMonth = remember(misses) {
+        misses.groupBy { it.date.take(8) }.toList().sortedByDescending { it.first }
+    }
+
+    LazyColumn(Modifier.padding(14.dp)) {
+        item {
+            Text("B2C CORRECTION", fontSize = 22.sp, fontWeight = FontWeight.Bold)
+            Text("From the August 2024 return, an inter-state sale to a walk-in customer over " +
+                 "\u20b91,00,000 has to be listed invoice by invoice in Table 5 of GSTR-1. Before " +
+                 "that it was \u20b92,50,000, so invoices in between went into the Table 7 summary.",
+                fontSize = 10.sp, color = Color.Gray)
+            Text("These are the invoices in between, from 1 August 2024 to today. The tax was always " +
+                 "right; only the table it was reported in was wrong. Give this list to your CA to amend.",
+                fontSize = 10.sp, color = Color.Gray, modifier = Modifier.padding(top = 4.dp))
+            Row(Modifier.fillMaxWidth().padding(top = 8.dp)) {
+                CrmTile("Invoices", misses.size.toString(), Color(0xFF1A1A1A), Modifier.weight(1f))
+                Spacer(Modifier.width(6.dp))
+                CrmTile("Value", "\u20b9" + inr(misses.sumOf { it.value }), Color(0xFF1A1A1A), Modifier.weight(1f))
+            }
+            Row(Modifier.fillMaxWidth().padding(top = 6.dp)) {
+                CrmTile("Tax to move", "\u20b9" + inr(misses.sumOf { it.tax }), Color(0xFFB26A00), Modifier.weight(1f))
+                Spacer(Modifier.width(6.dp))
+                CrmTile("Months affected", byMonth.size.toString(), Color(0xFF1A1A1A), Modifier.weight(1f))
+            }
+        }
+        if(misses.isEmpty()) item {
+            Text("Nothing to correct. Either no inter-state walk-in invoice between one and two and " +
+                 "a half lakh was made since August 2024, or there are no bills yet.",
+                fontSize = 12.sp, color = Color(0xFF2E7D32), modifier = Modifier.padding(top = 14.dp))
+        }
+        items(byMonth) { (month, list) ->
+            Column(Modifier.fillMaxWidth().padding(top = 12.dp)) {
+                Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween) {
+                    Text(month, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                    Text(list.size.toString() + "  \u00b7  \u20b9" + inr(list.sumOf { it.value }),
+                        fontSize = 11.sp, color = Color(0xFFB26A00))
+                }
+                list.forEach { m ->
+                    Row(Modifier.fillMaxWidth().padding(vertical = 3.dp), Arrangement.SpaceBetween) {
+                        Column(Modifier.weight(1f)) {
+                            Text(m.inv + "  \u00b7  " + m.date, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                            Text((m.buyer.ifBlank { "walk-in" }) + "  \u00b7  state " + m.state,
+                                fontSize = 9.sp, color = Color.Gray)
+                        }
+                        Column(horizontalAlignment = Alignment.End) {
+                            Text("\u20b9" + inr(m.value), fontSize = 10.sp)
+                            Text("tax \u20b9" + inr(m.tax), fontSize = 9.sp, color = Color.Gray)
+                        }
+                    }
+                }
+                Divider(color = Color(0x14000000))
+            }
+        }
+        item { Spacer(Modifier.height(40.dp)) }
+    }
+}
+
+@Composable
 fun Gstr2bScreen() {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -9157,6 +9222,7 @@ fun Gstr2bScreen() {
                     type = "*/*"
                     putExtra(Intent.EXTRA_MIME_TYPES, arrayOf(
                         "text/csv", "text/comma-separated-values", "application/csv",
+                        "application/pdf",
                         "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"))
                 }
                 launchPicker(ctx, intent, MainActivity.RC_GSTR2B) { uri ->
@@ -9167,14 +9233,23 @@ fun Gstr2bScreen() {
                             try {
                                 val name = (uri.lastPathSegment ?: "").lowercase()
                                 val mime = try { ctx.contentResolver.getType(uri) ?: "" } catch(e: Exception) { "" }
-                                val rows = if(mime.contains("spreadsheet") || name.endsWith(".xlsx"))
-                                    readXlsxRows(ctx, uri)
-                                else {
-                                    val text = ctx.contentResolver.openInputStream(uri)?.use {
-                                        it.bufferedReader().readText() } ?: ""
-                                    parseCsv(text)
+                                if(mime.contains("pdf") || name.endsWith(".pdf")) {
+                                    val text = ctx.contentResolver.openInputStream(uri)?.use { input ->
+                                        val doc = com.tom_roush.pdfbox.pdmodel.PDDocument.load(input)
+                                        try { com.tom_roush.pdfbox.text.PDFTextStripper().getText(doc) }
+                                        finally { doc.close() }
+                                    } ?: ""
+                                    parseGstr2bText(text)
+                                } else {
+                                    val rows = if(mime.contains("spreadsheet") || name.endsWith(".xlsx"))
+                                        readXlsxRows(ctx, uri)
+                                    else {
+                                        val text = ctx.contentResolver.openInputStream(uri)?.use {
+                                            it.bufferedReader().readText() } ?: ""
+                                        parseCsv(text)
+                                    }
+                                    parseGstr2bTable(rows)
                                 }
-                                parseGstr2bTable(rows)
                             } catch(e: Exception) { emptyList<Gstr2bLine>() }
                         }
                         if(parsed.isEmpty()) {
@@ -10552,6 +10627,32 @@ data class SupplierDue(val distributor: String, val billed: Double, val paid: Do
 }
 
 // What the shop owes each distributor, from the challans it has received and the money it has sent.
+// ---------------------------------------------------------------- B2C correction
+// The limit for listing an inter-state walk-in invoice moved from 2.5 lakh to 1 lakh with effect
+// from the August 2024 return. Anything between the two was filed in B2C Small when the rule of
+// the day put it in B2C Large. This finds those invoices so they can be amended.
+data class B2cMiss(val ms: Long, val date: String, val inv: String, val buyer: String, val state: String,
+                   val value: Double, val taxable: Double, val tax: Double)
+
+fun loadB2cCorrection(ctx: Context, toMs: Long = Long.MAX_VALUE): List<B2cMiss> {
+    val out = mutableListOf<B2cMiss>()
+    try {
+        db(ctx).readableDatabase.rawQuery(
+            "SELECT IFNULL(ms,0), IFNULL(date,''), IFNULL(inv,''), IFNULL(buyer,''), IFNULL(bstate,''), " +
+            "IFNULL(total,0), IFNULL(taxable,0), IFNULL(tax,0) FROM bills " +
+            "WHERE ms >= ? AND ms < ? AND IFNULL(quote,0) = 0 AND IFNULL(cancelled,0) = 0 " +
+            "AND IFNULL(interState,0) = 1 AND IFNULL(bgst,'') = '' " +
+            // over the line it belongs to, but not over the old one, which is where it went wrong
+            "AND IFNULL(total,0) > ? AND IFNULL(total,0) <= ? ORDER BY ms",
+            arrayOf(b2cThresholdChangedAt().toString(), toMs.toString(),
+                B2C_LARGE_LIMIT_NEW.toString(), B2C_LARGE_LIMIT_OLD.toString())).use { c ->
+            while(c.moveToNext()) out.add(B2cMiss(c.getLong(0), c.getString(1) ?: "", c.getString(2) ?: "",
+                c.getString(3) ?: "", c.getString(4) ?: "", c.getDouble(5), c.getDouble(6), c.getDouble(7)))
+        }
+    } catch(e: Exception) { noteLoadError("b2c correction", e) }
+    return out
+}
+
 // ---------------------------------------------------------------- GSTR-2B
 // An invoice number is written a dozen ways: INV/26-27/042, inv-2627-42, 042. Two documents refer
 // to the same invoice if what is left after stripping the punctuation and the leading zeros is the
@@ -10631,6 +10732,39 @@ fun parseAnyDate(text: String): Long {
         } catch(e: Exception) { }
     }
     return 0L
+}
+
+// A PDF is text that used to be a table. Reading it is a guess, and the caller shows what was
+// guessed before writing anything - unlike a CSV, where the columns are named and the reading is
+// exact. The rule here is deliberately narrow: a line carrying a GSTIN, an invoice number that has
+// both letters and digits, and at least five numbers. The last five are taken as taxable, IGST,
+// CGST, SGST and Cess, which is the order the portal prints them in.
+fun parseGstr2bText(text: String): List<Gstr2bLine> {
+    val out = mutableListOf<Gstr2bLine>()
+    val gstin = Regex("\\d{2}[A-Z]{5}\\d{4}[A-Z][A-Z0-9]Z[A-Z0-9]")
+    val invShape = Regex("[A-Za-z0-9][A-Za-z0-9/\\-]{2,}")
+    for(raw in text.lines()) {
+        val line = raw.trim().replace("\u00a0", " ")
+        if(line.length < 20) continue
+        val g = gstin.find(line) ?: continue
+        val rest = line.substring(g.range.last + 1)
+        val tokens = rest.split(" ", "\t").filter { it.isNotBlank() }
+        // an invoice number has letters and digits together; a date and a bare amount do not
+        val inv = tokens.firstOrNull { t ->
+            invShape.matches(t) && t.any { it.isLetter() } && t.any { it.isDigit() }
+        } ?: continue
+        val nums = tokens.dropWhile { it != inv }.drop(1)
+            .mapNotNull { t ->
+                val clean = t.replace(",", "").replace("\u20b9", "").trim()
+                if(clean.matches(Regex("-?\\d+(\\.\\d+)?"))) clean.toDoubleOrNull() else null
+            }
+        if(nums.size < 5) continue
+        val tail = nums.takeLast(5)
+        val total = if(nums.size >= 6) nums[nums.size - 6] else 0.0
+        out.add(Gstr2bLine(g.value.uppercase(Locale.ENGLISH), "", inv, "", tail[0], tail[1], tail[2],
+            tail[3], tail[4], total, 0L))
+    }
+    return out
 }
 
 fun saveGstr2b(ctx: Context, lines: List<Gstr2bLine>): Int = try {

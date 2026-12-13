@@ -2013,6 +2013,42 @@ def test_every_table_is_either_backed_up_or_explained():
     ok("the derived list carries its reasons", "a cache rebuilt from the bills" in src)
 
 
+def test_the_b2c_correction_finds_the_right_invoices():
+    """The limit moved to one lakh from August 2024. Invoices between it and the old two and a
+    half lakh were filed in B2C Small when they belonged in B2C Large."""
+    import os
+    root = os.path.dirname(os.path.abspath(__file__))
+    src = open(os.path.join(root, "app", "src", "main", "java", "com", "swamendu",
+                            "cckhata", "MainActivity.kt"), encoding="utf-8").read()
+
+    ok("there is a correction finder", "fun loadB2cCorrection(" in src)
+    ok("it starts at the day the rule changed", "b2cThresholdChangedAt().toString()" in src)
+    ok("it only takes inter-state", "IFNULL(interState,0) = 1" in src)
+    ok("it only takes walk-in buyers", "IFNULL(bgst,'') = ''" in src)
+    ok("it only takes what is over the new line and not over the old one",
+       "IFNULL(total,0) > ? AND IFNULL(total,0) <= ?" in src)
+    ok("it is on the menu", '"b2cCorrection" to "B2C correction"' in src)
+    ok("and says the tax was never wrong", "only the table it was reported in was wrong" in src)
+
+    ok("a PDF is read for the 2B", "fun parseGstr2bText(" in src)
+    ok("the picker offers PDF", "\"application/pdf\"," in src)
+
+    # mirrored: which invoices fall in the correction band
+    NEW, OLD = 100000.0, 250000.0
+    def missed(total, inter_state, gstin, ms, aug2024):
+        if not inter_state or gstin: return False
+        if ms < aug2024: return False
+        return NEW < total <= OLD
+    AUG = 1722451200000
+    ok("90 thousand is fine", not missed(90000, True, "", AUG + 1, AUG))
+    ok("1.6 lakh is the case", missed(160000, True, "", AUG + 1, AUG))
+    ok("2.5 lakh is still in the band", missed(250000, True, "", AUG + 1, AUG))
+    ok("2.5 lakh and one rupee was always in Table 5", not missed(250000.01, True, "", AUG + 1, AUG))
+    ok("a buyer with a GSTIN is B2B", not missed(160000, True, "21AABCU9603R1ZM", AUG + 1, AUG))
+    ok("intra-state is never listed", not missed(160000, False, "", AUG + 1, AUG))
+    ok("before August 2024 it was correct", not missed(160000, True, "", AUG - 1, AUG))
+
+
 def test_reset_rebuilds_the_bill_form():
     """A hand-written reset list drifts: nameLocked was never on it, so RESET left the buyer
     locked to a customer whose details it had just erased. This guards the shape of the fix,
@@ -2721,6 +2757,7 @@ def main():
                test_a_day_label_keeps_its_year,
                test_the_financial_year_comes_from_the_invoice_date,
                test_every_table_is_either_backed_up_or_explained,
+               test_the_b2c_correction_finds_the_right_invoices,
                test_table_13_adds_up,
                test_cash_limit_section_186,
                test_the_two_mandatory_gates,
