@@ -10415,7 +10415,7 @@ val BACKUP_TABLES: List<Pair<String, List<String>>> = listOf(
     "units" to listOf("id","grnId","lineId","sku","serial1","serial2","cost","dateIn","status","billMs"),
     "grn_payments" to listOf("id","grnId","distributor","ms","amount","mode","ref","note","kind"),
     "finance" to listOf("ms","inv","date","buyer","phone","lender","tenure","loanId","downCash","downCard",
-        "downUpi","financed","dbd","dbdMode","disbursed","status","note","createdMs","settlementUtr","receivedAmt","settledDate"),
+        "downUpi","financed","dbd","dbdMode","disbursed","status","note","createdMs"),
     "settlements" to listOf("utr","bank","date","amount","mode","note","createdMs"),
     "schemes" to listOf("id","name","brand","kind","scope","fromMs","toMs","perUnit","targetQty","targetAmt",
         "companyShare","claimByMs","claimedAmt","status","note","planNo","dealerShare","needsImei","noCombine","settleBy","settlement"),
