@@ -50,7 +50,7 @@ class FreshInstallTest {
     }
 
     @Test fun billing() = open("Billing") { BillForm(false, {}) }
-    @Test fun bills() = open("Bills") { BillsScreen({}, {}) }
+    @Test fun bills() = open("Bills") { BillsScreen() }
     @Test fun customers() = open("Customers") { CrmScreen() }
     @Test fun ledger() = open("Ledger") { LedgerScreen() }
     @Test fun tradeIns() = open("Trade-ins") { TradeInsScreen() }
@@ -62,7 +62,7 @@ class FreshInstallTest {
     @Test fun margin() = open("Margin") { MarginScreen() }
     @Test fun gst() = open("GST") { GstScreen() }
     @Test fun gstReport() = open("GST report") { GSTReportScreen() }
-    @Test fun reports() = open("Reports") { InvoiceScreen() }
+    @Test fun reports() = open("Reports") { InvoiceScreen(false) }
     @Test fun salesReport() = open("Sales report") { SalesReportScreen() }
     @Test fun finance() = open("Finance") { FinanceScreen() }
     @Test fun supplierPay() = open("Supplier payments") { SupplierPayScreen() }
