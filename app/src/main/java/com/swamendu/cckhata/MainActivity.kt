@@ -1993,7 +1993,19 @@ fun MainAppScreen() {
     remember { healPrefTypes(prefs) }
     LaunchedEffect(Unit) {
         if(!prefBool(prefs, "customersRebuilt", false)) {
-            val n = withContext(Dispatchers.IO) { rebuildCustomersFromBills(ctx); rebuildSalesDay(ctx) }
+            val n = withContext(Dispatchers.IO) {
+                // one time: the same customer typed four ways becomes one customer, and the bills
+                // move with them. Here, not in the database helper: opening the database from
+                // inside its own onCreate re-enters the helper.
+                try {
+                    val prefs2 = ctx.getSharedPreferences("penkhata_data", Context.MODE_PRIVATE)
+                    if(!prefBool(prefs2, "phoneRepairV1", false)) {
+                        repairPhones(ctx)
+                        prefs2.edit().putBoolean("phoneRepairV1", true).apply()
+                    }
+                } catch(e: Exception) { noteLoadError("phone repair", e) }
+                rebuildCustomersFromBills(ctx); rebuildSalesDay(ctx)
+            }
             prefs.edit().putBoolean("customersRebuilt", true).apply()
             if(n > 0) Toast.makeText(ctx, "Customers rebuilt from your bills: " + countRows(ctx, "customers"), Toast.LENGTH_LONG).show()
         }
@@ -10218,12 +10230,59 @@ fun findCustomerByPhone(ctx: Context, phone: String): BuyerInfo? {
         }
     } catch(e: Exception) { null }
 }
-// Record a sale against a phone number. Existing names are never replaced.
-fun upsertCustomer(ctx: Context, b: BuyerInfo, ms: Long) {
-    if(b.phone.trim().length < 6) return
+// The same person types their number four ways: 9820000001, +91 9820000001, 09820000001,
+// 98200-00001. The list must hold one customer, not four - so every phone is reduced to its ten
+// digits before it is stored, looked up or compared. Ported from the PC app, which has done this
+// from the start.
+fun normalisePhone(raw: String): String {
+    val digits = raw.filter { it.isDigit() }
+    return if(digits.length > 10) digits.takeLast(10) else digits
+}
+
+// One time: customers already stored under a longer form are brought to the ten-digit form, and
+// the bills are moved with them so the link between a customer and their purchases survives.
+// Two rows that become the same customer are merged into one.
+fun repairPhones(ctx: Context): Int {
+    var moved = 0
     try {
         val w = db(ctx).writableDatabase
-        val phoneKey = b.phone.trim()
+        w.beginTransaction()
+        try {
+            val pairs = mutableListOf<Pair<String, String>>()
+            w.rawQuery("SELECT DISTINCT phone FROM customers", null).use { c ->
+                while(c.moveToNext()) {
+                    val old = c.getString(0) ?: ""
+                    val nu = normalisePhone(old)
+                    if(nu.isNotBlank() && nu != old) pairs.add(old to nu)
+                }
+            }
+            for((old, nu) in pairs) {
+                try {
+                    // the bills carry the same text, so both sides move together
+                    // the bills carry the same text as the customer row, so both move together
+                    w.execSQL("UPDATE bills SET bphone = ? WHERE bphone = ?", arrayOf(nu, old))
+                    w.execSQL("UPDATE customers SET phone = ? WHERE phone = ?", arrayOf(nu, old))
+                    moved++
+                } catch(e: Exception) {
+                    // a row already exists under the short form: drop this one, it is a duplicate
+                    try { w.execSQL("DELETE FROM customers WHERE phone = ?", arrayOf(old)) } catch(e2: Exception) { }
+                }
+            }
+            // and any duplicates the merge left behind
+            try { w.execSQL("DELETE FROM customers WHERE rowid NOT IN (SELECT MIN(rowid) FROM customers GROUP BY phone)") }
+            catch(e: Exception) { }
+            w.setTransactionSuccessful()
+        } finally { w.endTransaction() }
+    } catch(e: Exception) { noteLoadError("phone repair", e) }
+    return moved
+}
+
+// Record a sale against a phone number. Existing names are never replaced.
+fun upsertCustomer(ctx: Context, b: BuyerInfo, ms: Long) {
+    if(normalisePhone(b.phone).length < 6) return
+    try {
+        val w = db(ctx).writableDatabase
+        val phoneKey = normalisePhone(b.phone)
         var before = ""
         try {
             w.rawQuery("SELECT IFNULL(name,''),IFNULL(addr1,''),IFNULL(addr2,''),IFNULL(lmk,''),IFNULL(pin,''),IFNULL(gst,''),IFNULL(state,'') " +
@@ -13224,6 +13283,7 @@ class PenDb(ctx: Context) : android.database.sqlite.SQLiteOpenHelper(ctx, "penkh
             "settlement" to "TEXT DEFAULT 'COMMERCIAL'"))
         healColumns(db, "stock", listOf("marginScheme" to "INTEGER DEFAULT 0"))
         healColumns(db, "sales_day", listOf("ms" to "INTEGER DEFAULT 0", "bills" to "INTEGER DEFAULT 0"))
+
         healColumns(db, "bills", listOf("reported" to "INTEGER DEFAULT 0"))
         healColumns(db, "bills", listOf("posState" to "TEXT DEFAULT ''",
             "bPan" to "TEXT DEFAULT ''", "form97" to "INTEGER DEFAULT 0"))
@@ -14148,6 +14208,13 @@ fun restoreJson(ctx: Context, text: String): String {
 fun saveInvoiceData(ctx: Context, ms: Long, isQuote: Boolean, invNo: String, dateStr: String, payMode: String, delNote: String,
                     b: BuyerInfo, sel: SellerInfo, billDiscount: Double, exchange: Double, cash: Double, upi: Double, card: Double,
                     finance: String, calc: BillCalc, items: List<InvItem>) {
+    // a bill with nothing on it is not a sale. Saving one burns an invoice number out of the
+    // shop's annual series, puts a zero-rupee bill into the day's takings, and lands in GSTR-1 as
+    // a supply of nothing. The button already refuses it; so does the function that writes it.
+    if(items.isEmpty()) {
+        noteLoadError("save bill", IllegalStateException("a bill needs at least one item on it"))
+        return
+    }
     val stock = loadStock(ctx)
     var cogs = 0.0
     for(i in items) cogs += stockCostFor(stock, i) * i.qty

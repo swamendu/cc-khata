@@ -2075,6 +2075,36 @@ def test_nothing_crashes_on_a_bad_line():
     ok("an empty coerce range really did throw", threw)
 
 
+def test_one_phone_number_is_one_customer():
+    """Ported from the PC app: the same person types their number four ways."""
+    import os
+    root = os.path.dirname(os.path.abspath(__file__))
+    src = open(os.path.join(root, "app", "src", "main", "java", "com", "swamendu",
+                            "cckhata", "MainActivity.kt"), encoding="utf-8").read()
+
+    ok("there is a phone normaliser", "fun normalisePhone(raw: String): String" in src)
+    ok("the customer key uses it", "val phoneKey = normalisePhone(b.phone)" in src)
+    ok("so does the guard", "if(normalisePhone(b.phone).length < 6) return" in src)
+    ok("existing rows are repaired once", "fun repairPhones(ctx: Context): Int" in src)
+    ok("the repair runs outside the database helper",
+       "phoneRepairV1" in src and src.index("phoneRepairV1") < src.rindex("override fun onCreate(db: android"))
+    ok("a bill with nothing on it is refused where it is written",
+       'noteLoadError("save bill", IllegalStateException("a bill needs at least one item on it"))' in src)
+
+    # mirrored: the four ways the same person types it
+    def norm(raw):
+        digits = "".join(ch for ch in raw if ch.isdigit())
+        return digits[-10:] if len(digits) > 10 else digits
+    check("plain", norm("9820000001"), "9820000001")
+    check("with country code", norm("+91 9820000001"), "9820000001")
+    check("with a leading zero", norm("09820000001"), "9820000001")
+    check("with a hyphen", norm("98200-00001"), "9820000001")
+    check("all four are one customer", len({norm("9820000001"), norm("+91 9820000001"),
+                                            norm("09820000001"), norm("98200-00001")}), 1)
+    check("an empty string stays empty", norm(""), "")
+    check("a short number is left alone", norm("12345"), "12345")
+
+
 def test_reset_rebuilds_the_bill_form():
     """A hand-written reset list drifts: nameLocked was never on it, so RESET left the buyer
     locked to a customer whose details it had just erased. This guards the shape of the fix,
@@ -2785,6 +2815,7 @@ def main():
                test_every_table_is_either_backed_up_or_explained,
                test_the_b2c_correction_finds_the_right_invoices,
                test_nothing_crashes_on_a_bad_line,
+               test_one_phone_number_is_one_customer,
                test_table_13_adds_up,
                test_cash_limit_section_186,
                test_the_two_mandatory_gates,
