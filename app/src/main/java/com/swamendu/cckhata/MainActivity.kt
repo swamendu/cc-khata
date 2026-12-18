@@ -2194,6 +2194,7 @@ fun MainAppScreen() {
         // linking this phone to the shop's PC is opt-in: a phone that never links still bills
         "hub" -> PairingScreen(onPaired = { currentScreen = "settings" })
         "floor" -> FloorScreen(onSent = { })
+        "owner" -> OwnerScreen()
         else -> SettingsScreen(hasPin(prefs), onDataChanged = { dataVersion++ },
             onPinSave = { new -> storePin(prefs, new); hasPinState = hasPin(prefs) }, startTab = settingsStart)
             }}}
@@ -2228,6 +2229,7 @@ fun MainAppScreen() {
                     "settlements" to "Settlements",
                     "hub" to (if (HubStore.isPaired(ctx)) "Shop PC - linked" else "Shop PC - not linked"),
                     "floor" to "Send a quote",
+                    "owner" to "Owner dashboard",
                     "about" to "About"
                 ).forEach { (id, label) ->
                     Text(label, fontSize = 16.sp, modifier = Modifier.fillMaxWidth()

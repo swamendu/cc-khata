@@ -165,6 +165,18 @@ class HubClient(private val link: PairLink, private val token: String = "") {
         )
     }
 
+    /** A plain GET that may return an array or an object, so a screen does not parse by hand. */
+    fun getJson(path: String): Any {
+        val c = open(path)
+        val text = body(c)
+        if (c.responseCode !in 200..299) {
+            val why = try { org.json.JSONObject(text).optString("error", text) } catch (e: Exception) { text }
+            throw IllegalStateException(why)
+        }
+        val t = text.trim()
+        return if (t.startsWith("[")) org.json.JSONArray(t) else org.json.JSONObject(t)
+    }
+
     /** A plain POST, so a screen does not invent its own HTTP. */
     fun post(path: String, json: String): org.json.JSONObject {
         val c = open(path)
