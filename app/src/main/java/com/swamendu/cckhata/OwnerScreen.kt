@@ -49,9 +49,11 @@ fun OwnerScreen() {
     var busy by remember { mutableStateOf(false) }
 
     fun refresh() {
+        // an unlinked phone has nothing to ask, and asking would print the same sentence twice
+        if (!HubStore.isPaired(ctx)) { pending = emptyList(); summary = ""; msg = ""; return }
         scope.launch {
             try {
-                val client = HubStore.client(ctx) ?: throw IllegalStateException("This phone is not linked to the shop PC.")
+                val client = HubStore.client(ctx) ?: return@launch
                 val d = withContext(Dispatchers.IO) { client.getJson("/discounts") }
                 val list = ArrayList<JSONObject>()
                 if (d is JSONArray) for (i in 0 until d.length()) list.add(d.getJSONObject(i))

@@ -43,9 +43,10 @@ fun ViewerScreen() {
     var msg by remember { mutableStateOf("") }
 
     fun load() {
+        if (!HubStore.isPaired(ctx)) { bills = emptyList(); msg = ""; return }
         scope.launch {
             try {
-                val c = HubStore.client(ctx) ?: throw IllegalStateException("This phone is not linked to the shop PC.")
+                val c = HubStore.client(ctx) ?: return@launch
                 val d = withContext(Dispatchers.IO) { c.getJson("/bills") }
                 val list = ArrayList<JSONObject>()
                 if (d is JSONArray) for (i in 0 until d.length()) list.add(d.getJSONObject(i))
