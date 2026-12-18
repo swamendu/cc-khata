@@ -2199,6 +2199,7 @@ fun MainAppScreen() {
         "owner" -> OwnerScreen()
         "viewer" -> ViewerScreen()
         "diag" -> DiagScreen()
+        "audit" -> AuditPhoneScreen()
         else -> SettingsScreen(hasPin(prefs), onDataChanged = { dataVersion++ },
             onPinSave = { new -> storePin(prefs, new); hasPinState = hasPin(prefs) }, startTab = settingsStart)
             }}}
@@ -2236,6 +2237,7 @@ fun MainAppScreen() {
                     "owner" to "Owner dashboard",
                     "viewer" to "Bills (view only)",
                     "diag" to "What happened",
+                    "audit" to "Stock audit",
                     "about" to "About"
                 ).forEach { (id, label) ->
                     Text(label, fontSize = 16.sp, modifier = Modifier.fillMaxWidth()
