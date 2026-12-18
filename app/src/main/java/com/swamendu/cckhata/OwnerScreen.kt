@@ -77,7 +77,11 @@ fun OwnerScreen() {
             OutlinedButton(onClick = { refresh() }, modifier = Modifier.testTag("ownerRefresh")) { Text("Refresh") }
         }
 
-        if (pending.isEmpty()) {
+        if (!HubStore.isPaired(ctx)) {
+            Text("This phone is not linked to the shop PC.", style = MaterialTheme.typography.titleSmall)
+            Text("Open the menu and choose \"Shop PC - not linked\" to scan the code on the counter PC.",
+                style = MaterialTheme.typography.bodyMedium)
+        } else if (pending.isEmpty()) {
             Text("Nothing is waiting for you.", style = MaterialTheme.typography.bodyMedium)
         } else {
             Text("Waiting for your decision", style = MaterialTheme.typography.titleMedium)

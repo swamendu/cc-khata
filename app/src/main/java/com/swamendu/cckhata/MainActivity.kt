@@ -2195,6 +2195,7 @@ fun MainAppScreen() {
         "hub" -> PairingScreen(onPaired = { currentScreen = "settings" })
         "floor" -> FloorScreen(onSent = { })
         "owner" -> OwnerScreen()
+        "viewer" -> ViewerScreen()
         else -> SettingsScreen(hasPin(prefs), onDataChanged = { dataVersion++ },
             onPinSave = { new -> storePin(prefs, new); hasPinState = hasPin(prefs) }, startTab = settingsStart)
             }}}
@@ -2230,6 +2231,7 @@ fun MainAppScreen() {
                     "hub" to (if (HubStore.isPaired(ctx)) "Shop PC - linked" else "Shop PC - not linked"),
                     "floor" to "Send a quote",
                     "owner" to "Owner dashboard",
+                    "viewer" to "Bills (view only)",
                     "about" to "About"
                 ).forEach { (id, label) ->
                     Text(label, fontSize = 16.sp, modifier = Modifier.fillMaxWidth()
