@@ -22,6 +22,7 @@ class OwnerScreenTest {
         val ctx = ApplicationProvider.getApplicationContext<Context>()
         HubStore.clear(ctx)
         compose.setContent { OwnerScreen() }
-        compose.onNodeWithText("Nothing is waiting for you.").assertExists()
+        // it must not look like a shop that has taken nothing - it is a phone that is not connected
+        compose.onNodeWithText("This phone is not linked to the shop PC.").assertExists()
     }
 }
