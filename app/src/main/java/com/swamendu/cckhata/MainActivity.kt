@@ -2191,6 +2191,8 @@ fun MainAppScreen() {
         "supplierpay" -> SupplierPayScreen()
         "pricelist" -> PriceListScreen()
         "gst" -> GstScreen()
+        // linking this phone to the shop's PC is opt-in: a phone that never links still bills
+        "hub" -> PairingScreen(onPaired = { currentScreen = "settings" })
         else -> SettingsScreen(hasPin(prefs), onDataChanged = { dataVersion++ },
             onPinSave = { new -> storePin(prefs, new); hasPinState = hasPin(prefs) }, startTab = settingsStart)
             }}}
@@ -2223,6 +2225,7 @@ fun MainAppScreen() {
                     "b2cCorrection" to "B2C correction",
                     "gstr2b" to "GSTR-2B",
                     "settlements" to "Settlements",
+                    "hub" to (if (HubStore.isPaired(ctx)) "Shop PC - linked" else "Shop PC - not linked"),
                     "about" to "About"
                 ).forEach { (id, label) ->
                     Text(label, fontSize = 16.sp, modifier = Modifier.fillMaxWidth()
