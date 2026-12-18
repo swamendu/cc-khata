@@ -28,7 +28,13 @@ data class PairLink(
     val hubId: String,
     /** 43 characters: Base64URL, no padding, SHA-256 of the hub's public key. */
     val pin: String,
-    val code: String
+    val code: String,
+    /**
+     * PIN - remember the fingerprint, because the hub signs its own certificate.
+     * CA  - the hub holds a certificate from a real authority; check it the ordinary way.
+     * Pinning a CA certificate would break the day it is renewed.
+     */
+    val mode: String = "pin"
 ) {
     val baseUrl: String get() = "https://" + host + ":" + port
 
@@ -53,9 +59,11 @@ data class PairLink(
             val port = parts["p"]?.toIntOrNull() ?: throw IllegalArgumentException("The code has no port.")
             val pin = parts["pin"] ?: throw IllegalArgumentException("The code has no fingerprint.")
             val code = parts["c"] ?: throw IllegalArgumentException("The code has no pairing digits.")
-            require(pin.length == 43) { "The fingerprint in this code is not the right length." }
+            val mode = parts["m"] ?: "pin"
+            require(mode == "pin" || mode == "ca") { "This code asks for a kind of trust this phone does not know." }
+            if (mode == "pin") require(pin.length == 43) { "The fingerprint in this code is not the right length." }
             require(code.length == 6 && code.all { it.isDigit() }) { "The pairing digits are wrong." }
-            return PairLink(host, port, parts["id"] ?: "", pin, code)
+            return PairLink(host, port, parts["id"] ?: "", pin, code, mode)
         }
     }
 }
@@ -114,15 +122,21 @@ class HubClient(private val link: PairLink, private val token: String = "") {
 
     private fun context(): SSLContext {
         val ctx = SSLContext.getInstance("TLS")
-        ctx.init(null, arrayOf<TrustManager>(PinnedHubTrust(link.pin)), java.security.SecureRandom())
+        if (link.mode == "ca") {
+            // the hub is named and holds a real certificate: the system's own check is the right one
+            ctx.init(null, null, java.security.SecureRandom())
+        } else {
+            ctx.init(null, arrayOf<TrustManager>(PinnedHubTrust(link.pin)), java.security.SecureRandom())
+        }
         return ctx
     }
 
     private fun open(path: String): HttpsURLConnection {
         val c = URL(link.baseUrl + path).openConnection() as HttpsURLConnection
         c.sslSocketFactory = context().socketFactory
-        // the fingerprint is the identity; a hostname would only repeat it in a weaker form
-        c.hostnameVerifier = javax.net.ssl.HostnameVerifier { _, _ -> true }
+        // with a pin the fingerprint is the identity, so the hostname adds nothing; with a real
+        // certificate the name is part of what the authority vouched for and must be checked
+        if (link.mode != "ca") c.hostnameVerifier = javax.net.ssl.HostnameVerifier { _, _ -> true }
         c.connectTimeout = 4000
         c.readTimeout = 6000
         if (token.isNotBlank()) c.setRequestProperty("Authorization", "Bearer " + token)
