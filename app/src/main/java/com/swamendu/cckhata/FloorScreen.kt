@@ -47,6 +47,10 @@ fun FloorScreen(onSent: (String) -> Unit) {
     var busy by remember { mutableStateOf(false) }
     var msg by remember { mutableStateOf("") }
     var ok by remember { mutableStateOf(true) }
+    // the quote just sent, so a price can be asked for against it rather than in mid-air
+    var lastQuoteId by remember { mutableStateOf(0L) }
+    var askedPrice by remember { mutableStateOf("") }
+    var askMsg by remember { mutableStateOf("") }
 
     val priceValue = price.toDoubleOrNull() ?: 0.0
     val ready = buyer.isNotBlank() && model.isNotBlank() && priceValue > 0.0 && !busy
@@ -88,6 +92,7 @@ fun FloorScreen(onSent: (String) -> Unit) {
                         val answer = withContext(Dispatchers.IO) { client.post("/quotes", body) }
                         ok = true
                         msg = "Sent to the counter"
+                        lastQuoteId = answer.optLong("id")
                         onSent(answer.optString("id"))
                         buyer = ""; phone = ""; model = ""; serial = ""; price = ""
                     } catch (e: Exception) {
@@ -101,6 +106,42 @@ fun FloorScreen(onSent: (String) -> Unit) {
 
         if (msg.isNotBlank()) {
             Text(msg, color = if (ok) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error)
+        }
+
+        // Asking for a lower price is a separate act from quoting: the owner decides, and the
+        // counter may not bill under the figure he agreed to.
+        if (lastQuoteId > 0L) {
+            Spacer(Modifier.height(10.dp))
+            Text("Ask the owner for a lower price", style = MaterialTheme.typography.titleMedium)
+            Text("He sees the shelf price and your figure, and decides from his own phone.",
+                style = MaterialTheme.typography.bodySmall)
+            OutlinedTextField(askedPrice, { askedPrice = it.filter { c -> c.isDigit() || c == '.' } },
+                label = { Text("Price you want to give") },
+                singleLine = true, modifier = Modifier.fillMaxWidth().testTag("floorAsked"))
+            Button(
+                enabled = !busy && (askedPrice.toDoubleOrNull() ?: 0.0) > 0.0,
+                onClick = {
+                    busy = true; askMsg = ""
+                    scope.launch {
+                        try {
+                            val c = HubStore.client(ctx)!!
+                            val body = JSONObject()
+                                .put("quoteId", lastQuoteId)
+                                .put("model", model.trim())
+                                .put("serial", serial.trim())
+                                .put("list", priceValue)
+                                .put("asked", askedPrice.toDoubleOrNull() ?: 0.0)
+                                .toString()
+                            withContext(Dispatchers.IO) { c.post("/discounts/request", body) }
+                            askMsg = "Sent to the owner for approval"
+                        } catch (e: Exception) {
+                            askMsg = e.message ?: "The request could not be sent."
+                        } finally { busy = false }
+                    }
+                },
+                modifier = Modifier.fillMaxWidth().testTag("floorAsk")
+            ) { Text("Ask the owner") }
+            if (askMsg.isNotBlank()) Text(askMsg)
         }
     }
 }
