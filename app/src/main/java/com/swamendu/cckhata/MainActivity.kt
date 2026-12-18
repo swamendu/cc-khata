@@ -1678,6 +1678,8 @@ class MainActivity : FragmentActivity() {
         // was before, rather than letting headers slide under the clock.
         enableEdgeToEdge()
         installCrashLogger(this)
+        // and a trail of ordinary events, so "it would not save" has something to read afterwards
+        Diag.install(this)
         // PDFBox needs its resources before it can open a PDF. Doing it here also means a
         // minified build that lost a class fails at launch, in front of the emulator check,
         // instead of the first time a shopkeeper picks a PDF.
@@ -2196,6 +2198,7 @@ fun MainAppScreen() {
         "floor" -> FloorScreen(onSent = { })
         "owner" -> OwnerScreen()
         "viewer" -> ViewerScreen()
+        "diag" -> DiagScreen()
         else -> SettingsScreen(hasPin(prefs), onDataChanged = { dataVersion++ },
             onPinSave = { new -> storePin(prefs, new); hasPinState = hasPin(prefs) }, startTab = settingsStart)
             }}}
@@ -2232,6 +2235,7 @@ fun MainAppScreen() {
                     "floor" to "Send a quote",
                     "owner" to "Owner dashboard",
                     "viewer" to "Bills (view only)",
+                    "diag" to "What happened",
                     "about" to "About"
                 ).forEach { (id, label) ->
                     Text(label, fontSize = 16.sp, modifier = Modifier.fillMaxWidth()
