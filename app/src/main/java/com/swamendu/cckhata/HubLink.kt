@@ -165,6 +165,21 @@ class HubClient(private val link: PairLink, private val token: String = "") {
         )
     }
 
+    /** A plain POST, so a screen does not invent its own HTTP. */
+    fun post(path: String, json: String): org.json.JSONObject {
+        val c = open(path)
+        c.requestMethod = "POST"
+        c.doOutput = true
+        c.setRequestProperty("Content-Type", "application/json")
+        c.outputStream.use { it.write(json.toByteArray()) }
+        val text = body(c)
+        if (c.responseCode !in 200..299) {
+            val why = try { org.json.JSONObject(text).optString("error", text) } catch (e: Exception) { text }
+            throw IllegalStateException(why)
+        }
+        return org.json.JSONObject(text)
+    }
+
     /** The owner's first screen: what the shop has taken. */
     fun summary(): org.json.JSONObject {
         val c = open("/summary")
