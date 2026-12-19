@@ -13300,6 +13300,21 @@ class PenDb(ctx: Context) : android.database.sqlite.SQLiteOpenHelper(ctx, "penkh
         healColumns(db, "sales_day", listOf("ms" to "INTEGER DEFAULT 0", "bills" to "INTEGER DEFAULT 0"))
 
         healColumns(db, "bills", listOf("reported" to "INTEGER DEFAULT 0"))
+        // the brand rule, added on the PC in PP-25.1: a rep audits his own brand and a manager signs
+        // it off. The phone holds the same tables, so it must hold the same columns - a shared book
+        // read by two apps cannot have one app's schema missing half a rule.
+        healColumns(db, "audits", listOf(
+            "brand" to "TEXT DEFAULT ''",
+            "state" to "TEXT DEFAULT ''",
+            "verifiedBy" to "TEXT DEFAULT ''",
+            "verifiedMs" to "INTEGER DEFAULT 0"
+        ))
+        healColumns(db, "audit_lines", listOf(
+            "serial" to "TEXT DEFAULT ''",
+            "brand" to "TEXT DEFAULT ''",
+            "scannedMs" to "INTEGER DEFAULT 0",
+            "result" to "TEXT DEFAULT ''"
+        ))
         healColumns(db, "bills", listOf("posState" to "TEXT DEFAULT ''",
             "bPan" to "TEXT DEFAULT ''", "form97" to "INTEGER DEFAULT 0"))
         healColumns(db, "branches", listOf(

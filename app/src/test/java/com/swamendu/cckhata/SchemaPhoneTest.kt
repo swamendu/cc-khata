@@ -36,7 +36,8 @@ class SchemaPhoneTest {
 
     private fun tables(d: SQLiteDatabase): List<String> {
         val out = mutableListOf<String>()
-        d.rawQuery("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'", null).use { c ->
+        d.rawQuery("SELECT name FROM sqlite_master WHERE type='table' " +
+                   "AND name NOT LIKE 'sqlite_%' AND name <> 'android_metadata'", null).use { c ->
             while (c.moveToNext()) out.add(c.getString(0))
         }
         return out
