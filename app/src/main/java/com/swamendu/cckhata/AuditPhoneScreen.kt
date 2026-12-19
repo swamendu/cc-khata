@@ -95,6 +95,22 @@ fun AuditPhoneScreen() {
         }
     }
 
+    fun closeUnfinished() {
+        if (picked == 0L) return
+        if (note.isBlank()) { msg = "Say why it is being closed - a shop will ask later."; return }
+        busy = true; msg = ""
+        scope.launch {
+            try {
+                val c = HubStore.client(ctx)!!
+                val body = JSONObject().put("auditId", picked).put("reason", note).toString()
+                val r = withContext(Dispatchers.IO) { c.post("/audits/close", body) }
+                msg = r.optString("text")
+                if (r.optBoolean("ok")) load()
+            } catch (e: Exception) { msg = e.message ?: "That could not be sent." }
+            finally { busy = false }
+        }
+    }
+
     Column(Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text("Stock audit", style = MaterialTheme.typography.headlineSmall)
         Text("Scan the serial. The shop PC decides whether it belongs to your brand.",
@@ -115,8 +131,8 @@ fun AuditPhoneScreen() {
                             modifier = Modifier.weight(1f).testTag("audit" + id)
                         ) {
                             Text((if (picked == id) "● " else "") + a.optString("brand") +
-                                "  ·  found " + a.optInt("found") + " of " + a.optInt("expected") +
-                                (if (a.optInt("refused") > 0) "  ·  refused " + a.optInt("refused") else ""))
+                                "  ·  " + a.optString("line") +
+                                (if (a.optInt("missing") > 0) "  ← " + a.optInt("missing") + " unaccounted" else "  ← nothing missing"))
                         }
                     }
                 }
@@ -149,6 +165,11 @@ fun AuditPhoneScreen() {
                             enabled = !busy && picked != 0L,
                             modifier = Modifier.testTag("auditDispute")
                         ) { Text("Dispute") }
+                        OutlinedButton(
+                            onClick = { closeUnfinished() },
+                            enabled = !busy && picked != 0L,
+                            modifier = Modifier.testTag("auditClose")
+                        ) { Text("Close unfinished") }
                     }
                 }
             }
