@@ -33,6 +33,8 @@ fun DiagScreen() {
     val ctx = LocalContext.current
     var tick by remember { mutableStateOf(0) }
     var msg by remember { mutableStateOf("") }
+    // a path on a phone is not a file anyone can send; a share sheet is
+    var lastFile by remember { mutableStateOf<java.io.File?>(null) }
     val events = remember(tick) { Diag.recent(150) }
 
     Column(Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -43,7 +45,8 @@ fun DiagScreen() {
             Button(
                 onClick = {
                     try {
-                        val f = Diag.export(ctx, "1.0.0-b58")
+                        val f = Diag.export(ctx, "1.0.0-b61")
+                        lastFile = f
                         msg = "Saved to " + f.absolutePath
                     } catch (e: Exception) {
                         msg = "Could not write the file: " + (e.message ?: e.toString())
@@ -52,6 +55,26 @@ fun DiagScreen() {
                 modifier = Modifier.testTag("diagExport")
             ) { Text("Save what happened") }
             OutlinedButton(onClick = { Diag.clear(); tick++ }) { Text("Clear") }
+            lastFile?.let { f ->
+                OutlinedButton(
+                    onClick = {
+                        try {
+                            val uri = androidx.core.content.FileProvider.getUriForFile(
+                                ctx, ctx.packageName + ".provider", f)
+                            val send = android.content.Intent(android.content.Intent.ACTION_SEND).apply {
+                                type = "text/plain"
+                                putExtra(android.content.Intent.EXTRA_SUBJECT, "cc khata diagnostics")
+                                putExtra(android.content.Intent.EXTRA_STREAM, uri)
+                                addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                            }
+                            ctx.startActivity(android.content.Intent.createChooser(send, "Send what happened"))
+                        } catch (e: Exception) {
+                            msg = "Could not share: " + (e.message ?: e.toString())
+                        }
+                    },
+                    modifier = Modifier.testTag("diagShare")
+                ) { Text("Share") }
+            }
         }
         if (msg.isNotBlank()) Text(msg, style = MaterialTheme.typography.bodySmall)
 

@@ -4,4 +4,6 @@
 <paths xmlns:android="http://schemas.android.com/apk/res/android">
     <external-path name="external_files" path="." />
     <cache-path name="bills" path="." />
+    <!-- the diagnostics file is written to the app's own files dir, so a share must be allowed -->
+    <files-path name="diagnostics" path="diagnostics" />
 </paths>
