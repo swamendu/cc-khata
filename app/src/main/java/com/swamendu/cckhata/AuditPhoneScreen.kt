@@ -45,6 +45,7 @@ fun AuditPhoneScreen() {
     var msg by remember { mutableStateOf("") }
     var scanning by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
+    var note by remember { mutableStateOf("") }
 
     fun load() {
         if (!HubStore.isPaired(ctx)) { audits = emptyList(); msg = ""; return }
@@ -75,6 +76,21 @@ fun AuditPhoneScreen() {
                 if (r.optBoolean("ok")) { serial = ""; load() }
                 Diag.note("audit", (if (r.optBoolean("ok")) "found " else "refused ") + s)
             } catch (e: Exception) { msg = e.message ?: "That scan could not be sent." }
+            finally { busy = false }
+        }
+    }
+
+    fun decide(approve: Boolean) {
+        if (picked == 0L) return
+        busy = true; msg = ""
+        scope.launch {
+            try {
+                val c = HubStore.client(ctx)!!
+                val body = JSONObject().put("auditId", picked).put("approve", approve).put("note", note).toString()
+                val r = withContext(Dispatchers.IO) { c.post("/audits/verify", body) }
+                msg = r.optString("text")
+                if (r.optBoolean("ok")) load()
+            } catch (e: Exception) { msg = e.message ?: "That could not be sent." }
             finally { busy = false }
         }
     }
@@ -113,6 +129,27 @@ fun AuditPhoneScreen() {
                 }
                 Button(onClick = { scanning = true }, modifier = Modifier.testTag("auditScan")) {
                     Text("Scan with camera")
+                }
+
+                // the manager's second signature, from his own phone. The PC decides whether this
+                // phone's person is a manager at all, so a rep cannot sign his own work.
+                if (HubStore.shell(ctx) == "owner") {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedTextField(note, { note = it }, label = { Text("Note") },
+                            singleLine = true, modifier = Modifier.weight(1f))
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Button(
+                            onClick = { decide(true) },
+                            enabled = !busy && picked != 0L,
+                            modifier = Modifier.testTag("auditVerify")
+                        ) { Text("Verify") }
+                        OutlinedButton(
+                            onClick = { decide(false) },
+                            enabled = !busy && picked != 0L,
+                            modifier = Modifier.testTag("auditDispute")
+                        ) { Text("Dispute") }
+                    }
                 }
             }
             if (msg.isNotBlank()) Text(msg)
