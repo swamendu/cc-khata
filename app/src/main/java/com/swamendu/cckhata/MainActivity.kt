@@ -13493,11 +13493,20 @@ class PenDb(ctx: Context) : android.database.sqlite.SQLiteOpenHelper(ctx, "penkh
                 lmk TEXT, pin TEXT, gst TEXT, state TEXT, firstMs INTEGER DEFAULT 0, lastMs INTEGER DEFAULT 0, bills INTEGER DEFAULT 0)""")
             safeExec(db, "CREATE INDEX IF NOT EXISTS idx_cust_name ON customers(name)")
             safeExec(db, "CREATE INDEX IF NOT EXISTS idx_customers_last ON customers(lastMs)")
-            safeExec(db, """CREATE TABLE IF NOT EXISTS audits(ms INTEGER PRIMARY KEY, date TEXT, branch TEXT, countedBy TEXT,
+            // the brand rule: a rep audits the brand he is assigned and a manager signs it off.
+            // The columns are here, in the CREATE, so a fresh install has them; existing installs get
+            // them from healColumns in onOpen.
+            safeExec(db, """CREATE TABLE IF NOT EXISTS audits(id INTEGER PRIMARY KEY AUTOINCREMENT,
+                ms INTEGER, date TEXT, branch TEXT, countedBy TEXT,
                 note TEXT DEFAULT '', bookUnits INTEGER DEFAULT 0, countedUnits INTEGER DEFAULT 0,
-                varianceUnits INTEGER DEFAULT 0, bookValue REAL DEFAULT 0, varianceValue REAL DEFAULT 0)""")
-            safeExec(db, """CREATE TABLE IF NOT EXISTS audit_lines(ms INTEGER, stockId INTEGER, model TEXT, brand TEXT,
-                bookQty INTEGER DEFAULT 0, countedQty INTEGER DEFAULT 0, cost REAL DEFAULT 0, missingSerials TEXT DEFAULT '')""")
+                varianceUnits INTEGER DEFAULT 0, bookValue REAL DEFAULT 0, varianceValue REAL DEFAULT 0,
+                brand TEXT DEFAULT '', state TEXT DEFAULT '', verifiedBy TEXT DEFAULT '',
+                verifiedMs INTEGER DEFAULT 0)""")
+            safeExec(db, """CREATE TABLE IF NOT EXISTS audit_lines(id INTEGER PRIMARY KEY AUTOINCREMENT,
+                ms INTEGER, stockId INTEGER, model TEXT, brand TEXT,
+                bookQty INTEGER DEFAULT 0, countedQty INTEGER DEFAULT 0, cost REAL DEFAULT 0,
+                missingSerials TEXT DEFAULT '', serial TEXT DEFAULT '', scannedMs INTEGER DEFAULT 0,
+                result TEXT DEFAULT '')""")
         } catch(e: Exception) { }
     }
     override fun onConfigure(db: android.database.sqlite.SQLiteDatabase) {
