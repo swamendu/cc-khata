@@ -5671,7 +5671,38 @@ fun BillForm(isQuote: Boolean, onNewBill: () -> Unit) {
                  "the counter as a quote so the owner can approve it.",
                 fontSize = 11.sp, color = Color.Gray)
         } },
-        confirmButton = { TextButton(onClick = { mopAsk = false }) { Text("CLOSE") } }
+        confirmButton = { Row {
+            // A linked phone can ask, not only refuse: the quote goes to the counter and the
+            // request goes to the owner, who decides on his phone or at the PC.
+            if(HubStore.isPaired(ctx)) TextButton(onClick = {
+                val c = HubStore.client(ctx)
+                if(c == null) {
+                    Toast.makeText(ctx, "This phone is not linked to the shop PC.", Toast.LENGTH_LONG).show()
+                } else scope.launch {
+                    try {
+                        val first = items.firstOrNull()
+                        val qBody = JSONObject().put("model", first?.desc ?: "").put("serial", first?.serial ?: "")
+                            .put("price", mopTypedShown).put("buyer", bName).put("phone", bPhone).toString()
+                        val q = withContext(Dispatchers.IO) { c.post("/quotes", qBody) }
+                        val qid = q.optLong("id")
+                        if(qid <= 0L) {
+                            Toast.makeText(ctx, "The PC did not take the quote.", Toast.LENGTH_LONG).show()
+                        } else {
+                            val rBody = JSONObject().put("quoteId", qid).put("model", first?.desc ?: "")
+                                .put("serial", first?.serial ?: "").put("list", mopFloorShown)
+                                .put("asked", mopTypedShown).toString()
+                            withContext(Dispatchers.IO) { c.post("/discounts/request", rBody) }
+                            Toast.makeText(ctx, "Asked. The owner sees it on his phone or at the PC.",
+                                Toast.LENGTH_LONG).show()
+                            mopAsk = false
+                        }
+                    } catch(e: Exception) {
+                        Toast.makeText(ctx, e.message ?: "Could not ask the owner", Toast.LENGTH_LONG).show()
+                    }
+                }
+            }) { Text("ASK THE OWNER") }
+            TextButton(onClick = { mopAsk = false }) { Text("CLOSE") }
+        } }
     )
     if(showTradeIn) AlertDialog(
         onDismissRequest = { showTradeIn = false },
