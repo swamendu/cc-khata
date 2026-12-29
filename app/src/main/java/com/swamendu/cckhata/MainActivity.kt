@@ -6220,7 +6220,7 @@ fun BillForm(isQuote: Boolean, onNewBill: () -> Unit) {
                 // short of a particular the law requires, so it does not get written
                 val gateStop = billGateProblems(snapCalc.taxable, snapCalc.grand, bName, bAddr1, bState, bGst, bPan, form97)
                 val mopFloor = mopFloorOf(ctx, snapItems)
-                val mopGoods = snapItems.sumOf { it.rate * it.qty } - snapBillDisc
+                val mopGoods = snapItems.sumOf { it.rate * it.qty } - (billDisc.toDoubleOrNull() ?: 0.0)
                 if(gateStop.isNotEmpty()) {
                     Toast.makeText(ctx, gateStop.first(), Toast.LENGTH_LONG).show()
                 } else if(mopFloor > 0.0 && mopGoods < mopFloor) {
