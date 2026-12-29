@@ -309,6 +309,23 @@ fun panLooksValid(pan: String): Boolean =
     pan.trim().uppercase(Locale.ENGLISH).matches(Regex("[A-Z]{5}[0-9]{4}[A-Z]"))
 
 // Empty means the bill may proceed. Each entry is a sentence to put in front of the counter.
+/**
+ * The lowest price the brand allows for these lines, added up.
+ *
+ * Zero when no line has an MOP on record, so a shop that never imported a price list keeps billing
+ * exactly as it did. The phone may not bill under this figure on its own: the price has to be asked
+ * for, and the owner approves it on his phone or at the PC.
+ */
+fun mopFloorOf(ctx: Context, items: List<InvItem>): Double {
+    return try {
+        val skus = loadSkus(ctx)
+        items.sumOf { it ->
+            val k = skus.firstOrNull { s -> s.model.equals(it.desc.trim(), true) }
+            if (k == null || k.mop <= 0.0) 0.0 else k.mop * it.qty
+        }
+    } catch (e: Exception) { 0.0 }
+}
+
 fun billGateProblems(taxable: Double, total: Double, buyerName: String, buyerAddr: String,
                      buyerState: String, buyerGst: String, pan: String, form97: Boolean): List<String> {
     val out = mutableListOf<String>()
@@ -5518,6 +5535,10 @@ fun BillForm(isQuote: Boolean, onNewBill: () -> Unit) {
     var billDisc by rememberSaveable { mutableStateOf("") }; var exchange by rememberSaveable { mutableStateOf("") }
     // a phone taken in trade needs a purchase document, or the margin claim does not hold up
     var showTradeIn by remember { mutableStateOf(false) }
+    // a price under the brand's MOP cannot be billed here: it has to be asked for
+    var mopAsk by remember { mutableStateOf(false) }
+    var mopFloorShown by remember { mutableStateOf(0.0) }
+    var mopTypedShown by remember { mutableStateOf(0.0) }
     var tiImei by remember { mutableStateOf("") }
     var tiModel by remember { mutableStateOf("") }
     var tiSeller by remember { mutableStateOf("") }
@@ -5639,6 +5660,19 @@ fun BillForm(isQuote: Boolean, onNewBill: () -> Unit) {
         cash.toDoubleOrNull() ?: 0.0, upi.toDoubleOrNull() ?: 0.0, card.toDoubleOrNull() ?: 0.0, sellerState, posState,
         discountDivisor(prefs), financedAmt) else calcBase
 
+    if(mopAsk) AlertDialog(
+        onDismissRequest = { mopAsk = false },
+        title = { Text("This price needs approval") },
+        text = { Column {
+            Text("The brand's MOP for these items is " + inr(mopFloorShown) + ".")
+            Text("You have priced them at " + inr(mopTypedShown) + ".")
+            Spacer(Modifier.height(8.dp))
+            Text("The phone may not bill under the MOP on its own. Raise the price, or send it to " +
+                 "the counter as a quote so the owner can approve it.",
+                fontSize = 11.sp, color = Color.Gray)
+        } },
+        confirmButton = { TextButton(onClick = { mopAsk = false }) { Text("CLOSE") } }
+    )
     if(showTradeIn) AlertDialog(
         onDismissRequest = { showTradeIn = false },
         title = { Text("Record the phone taken in trade") },
@@ -6185,8 +6219,13 @@ fun BillForm(isQuote: Boolean, onNewBill: () -> Unit) {
                 // the two gates are not warnings: above these thresholds the invoice would be
                 // short of a particular the law requires, so it does not get written
                 val gateStop = billGateProblems(snapCalc.taxable, snapCalc.grand, bName, bAddr1, bState, bGst, bPan, form97)
+                val mopFloor = mopFloorOf(ctx, snapItems)
+                val mopGoods = snapItems.sumOf { it.rate * it.qty } - snapBillDisc
                 if(gateStop.isNotEmpty()) {
                     Toast.makeText(ctx, gateStop.first(), Toast.LENGTH_LONG).show()
+                } else if(mopFloor > 0.0 && mopGoods < mopFloor) {
+                    // the counter's own rule, on the phone: below the MOP the price is asked for
+                    mopFloorShown = mopFloor; mopTypedShown = mopGoods; mopAsk = true
                 } else {
                 val snapFinance = if(finOn) listOf("FINANCE", finLender.trim(), finTenure.ifBlank { "0" },
                     (finEmi.toDoubleOrNull() ?: 0.0).toString(), (finDisb.toDoubleOrNull() ?: 0.0).toString(),
