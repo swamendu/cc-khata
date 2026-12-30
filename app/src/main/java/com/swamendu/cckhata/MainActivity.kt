@@ -310,6 +310,27 @@ fun panLooksValid(pan: String): Boolean =
 
 // Empty means the bill may proceed. Each entry is a sentence to put in front of the counter.
 /**
+ * Asks the owner for a price under the MOP.
+ *
+ * Two calls, in this order: a quote is created on the PC, and the request is raised against that
+ * quote with the MOP as the list price. It is a function rather than a block inside the dialog so
+ * that the two calls can be driven by a test with a stand-in for the PC.
+ */
+fun askOwnerForMop(model: String, serial: String, buyer: String, phone: String,
+                   listRupees: Double, askedRupees: Double,
+                   post: (String, String) -> org.json.JSONObject): String {
+    val qBody = org.json.JSONObject().put("model", model).put("serial", serial)
+        .put("price", askedRupees).put("buyer", buyer).put("phone", phone).toString()
+    val q = post("/quotes", qBody)
+    val qid = q.optLong("id")
+    if(qid <= 0L) return "The PC did not take the quote."
+    val rBody = org.json.JSONObject().put("quoteId", qid).put("model", model)
+        .put("serial", serial).put("list", listRupees).put("asked", askedRupees).toString()
+    post("/discounts/request", rBody)
+    return "Asked. The owner sees it on his phone or at the PC."
+}
+
+/**
  * The lowest price the brand allows for these lines, added up.
  *
  * Zero when no line has an MOP on record, so a shop that never imported a price list keeps billing
@@ -5681,21 +5702,12 @@ fun BillForm(isQuote: Boolean, onNewBill: () -> Unit) {
                 } else scope.launch {
                     try {
                         val first = items.firstOrNull()
-                        val qBody = JSONObject().put("model", first?.desc ?: "").put("serial", first?.serial ?: "")
-                            .put("price", mopTypedShown).put("buyer", bName).put("phone", bPhone).toString()
-                        val q = withContext(Dispatchers.IO) { c.post("/quotes", qBody) }
-                        val qid = q.optLong("id")
-                        if(qid <= 0L) {
-                            Toast.makeText(ctx, "The PC did not take the quote.", Toast.LENGTH_LONG).show()
-                        } else {
-                            val rBody = JSONObject().put("quoteId", qid).put("model", first?.desc ?: "")
-                                .put("serial", first?.serial ?: "").put("list", mopFloorShown)
-                                .put("asked", mopTypedShown).toString()
-                            withContext(Dispatchers.IO) { c.post("/discounts/request", rBody) }
-                            Toast.makeText(ctx, "Asked. The owner sees it on his phone or at the PC.",
-                                Toast.LENGTH_LONG).show()
-                            mopAsk = false
+                        val said = withContext(Dispatchers.IO) {
+                            askOwnerForMop(first?.desc ?: "", first?.serial ?: "", bName, bPhone,
+                                mopFloorShown, mopTypedShown) { path, body -> c.post(path, body) }
                         }
+                        Toast.makeText(ctx, said, Toast.LENGTH_LONG).show()
+                        if(said.startsWith("Asked")) mopAsk = false
                     } catch(e: Exception) {
                         Toast.makeText(ctx, e.message ?: "Could not ask the owner", Toast.LENGTH_LONG).show()
                     }
