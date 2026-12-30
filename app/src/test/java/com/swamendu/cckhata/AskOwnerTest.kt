@@ -4,6 +4,8 @@ import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
 
 /**
  * Asking the owner for a price under the MOP: two calls to the PC, in one order.
@@ -11,6 +13,7 @@ import org.junit.Test
  * The PC is stood in for here, so what is checked is exactly what the phone sends and the order it
  * sends it in - which is the part a shop cannot see and cannot debug from the screen.
  */
+@RunWith(RobolectricTestRunner::class)
 class AskOwnerTest {
 
     private class FakePc(private val quoteId: Long = 42L) {
