@@ -319,8 +319,11 @@ fun panLooksValid(pan: String): Boolean =
 fun askOwnerForMop(model: String, serial: String, buyer: String, phone: String,
                    listRupees: Double, askedRupees: Double,
                    post: (String, String) -> org.json.JSONObject): String {
+    // the PC refuses a quote with no customer name on it ("a quote needs a customer name"), and a
+    // counter sale to a stranger has no name to give - so the phone says what the PC says: Walk-in
+    val who = buyer.trim().ifBlank { "Walk-in" }
     val qBody = org.json.JSONObject().put("model", model).put("serial", serial)
-        .put("price", askedRupees).put("buyer", buyer).put("phone", phone).toString()
+        .put("price", askedRupees).put("buyer", who).put("phone", phone).toString()
     val q = post("/quotes", qBody)
     val qid = q.optLong("id")
     if(qid <= 0L) return "The PC did not take the quote."

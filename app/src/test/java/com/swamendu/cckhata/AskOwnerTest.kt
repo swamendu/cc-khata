@@ -53,4 +53,22 @@ class AskOwnerTest {
         assertEquals("/quotes", pc.calls[0].first)
         assertEquals("The PC did not take the quote.", said)
     }
+
+    @Test fun aBlankBuyerIsSentAsWalkIn() {
+        val pc = FakePc()
+        askOwnerForMop("GALAXY A57", "111111111111111", "   ", "",
+            21999.0, 17310.0) { path, body -> pc.post(path, body) }
+        val quote = JSONObject(pc.calls[0].second)
+        // the PC refuses a quote with no customer name; a stranger at the counter is Walk-in
+        assertEquals("Walk-in", quote.optString("buyer"))
+    }
+
+    @Test fun aNamedBuyerIsSentAsGiven() {
+        val pc = FakePc()
+        askOwnerForMop("GALAXY A57", "111111111111111", "Sandhyarani Samal", "9776124931",
+            21999.0, 17310.0) { path, body -> pc.post(path, body) }
+        val quote = JSONObject(pc.calls[0].second)
+        assertEquals("Sandhyarani Samal", quote.optString("buyer"))
+        assertEquals("9776124931", quote.optString("phone"))
+    }
 }
