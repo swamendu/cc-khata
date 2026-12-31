@@ -13,8 +13,8 @@ android {
         applicationId = "com.swamendu.cckhata"
         minSdk = 26
         targetSdk = 37
-        versionCode = 67
-        versionName = "1.0.0-b67-PP28.5"
+        versionCode = 68
+        versionName = "1.0.0-b68-PP28.6"
     }
     buildFeatures { compose = true; buildConfig = true }
     // Robolectric renders the real Compose tree, so it needs the packaged resources.

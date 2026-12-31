@@ -60,14 +60,21 @@ fun OwnerScreen() {
                 pending = list
                 val s = withContext(Dispatchers.IO) { client.summary() }
                 summary = "Sales " + s.optDouble("sales", 0.0) + "  ·  net " + s.optDouble("net", 0.0)
-                msg = ""
             } catch (e: Exception) {
                 msg = e.message ?: "The shop PC could not be reached."
             }
         }
     }
 
-    LaunchedEffect(Unit) { refresh() }
+    LaunchedEffect(Unit) {
+        refresh()
+        // the PC may decide while this phone is open on the same list, and a stale "waiting"
+        // would send the owner to answer a question that has already been answered
+        while (true) {
+            kotlinx.coroutines.delay(10_000)
+            if (HubStore.isPaired(ctx) && !busy) refresh()
+        }
+    }
 
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -76,7 +83,7 @@ fun OwnerScreen() {
         if (summary.isNotBlank()) Text(summary, style = MaterialTheme.typography.bodyMedium)
 
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            OutlinedButton(onClick = { refresh() }, modifier = Modifier.testTag("ownerRefresh")) { Text("Refresh") }
+            OutlinedButton(onClick = { msg = ""; refresh() }, modifier = Modifier.testTag("ownerRefresh")) { Text("Refresh") }
         }
 
         if (!HubStore.isPaired(ctx)) {
